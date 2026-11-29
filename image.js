@@ -1,4 +1,5 @@
-// Image 화면: Feature / BYK / Gen Prompt 탭별 프롬프트 버전과 실험 관리 (프로토타입)
+// Feature / BYK / Gen Prompt 화면: 영역별 프롬프트 버전과 실험 관리 (프로토타입)
+// 세 영역은 같은 화면을 쓰고 데이터만 따로 가진다. 사이드바와 Home 의 버튼으로 오간다 (코드에서는 영역을 tab 이라 부른다).
 //
 // 데이터는 메모리에만 있다. 새로고침하면 샘플 데이터로 돌아간다.
 // 실제 구현에서는 아래 state 구조를 API 로 읽고 쓰면 된다 (HANDOFF.md 참고).
@@ -994,16 +995,9 @@
   // ---------- 그리기 ----------
   function render() {
     const { versions } = tabState();
-    const tabsHtml = `
-      <div class="tabs" role="tablist">
-        ${TABS.map(
-          (t) => `<a class="tab${t.key === ctx.tab ? " is-active" : ""}" role="tab" href="#/image/${t.key}" aria-selected="${t.key === ctx.tab}">${t.label}</a>`
-        ).join("")}
-      </div>`;
-
     // 버전을 모두 지운 경우
     if (!versions.length) {
-      ctx.container.innerHTML = `${tabsHtml}
+      ctx.container.innerHTML = `
         <section class="panel">
           <div class="empty-state">
             <p>버전이 없습니다.</p>
@@ -1059,8 +1053,7 @@
 
     const emptyText = can.editDraft() ? "아직 실험안이 없습니다. '+ 실험안 추가'로 실험안을 만들어 주세요." : "실험안이 없습니다.";
 
-    ctx.container.innerHTML = `${tabsHtml}
-
+    ctx.container.innerHTML = `
       <section class="panel${v.status === "final" ? " is-final-version" : ""}">
         <div class="version-head">
           <div class="version-meta">
@@ -1739,6 +1732,6 @@
     render();
   }
 
-  // hasUnsaved / guardLeave: 메뉴 이동·탭 이동·로그아웃 때 app.js 가 저장 안 된 실험안이 있는지 확인하는 데 쓴다
+  // hasUnsaved / guardLeave: 메뉴 이동·로그아웃 때 app.js 가 저장 안 된 실험안이 있는지 확인하는 데 쓴다
   window.ImagePage = { TABS, mount, hasUnsaved, guardLeave };
 })();

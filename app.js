@@ -163,8 +163,9 @@
   }
 
   // ---------- 화면 이동 (해시 라우팅) ----------
-  // #/home, #/llm, #/image/feature, #/image/byk, #/image/gen-prompt
-  const SECTIONS = { home: "Home", llm: "LLM", image: "Image" };
+  // #/home, #/feature, #/byk, #/gen-prompt
+  // (예전 주소 #/image/feature 등으로 들어와도 같은 화면을 보여준다)
+  const APP_NAME = "Image Prompt Manager";
   const SEP_ICON =
     '<svg class="breadcrumb__sep" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>';
 
@@ -173,34 +174,32 @@
   function route() {
     if (!currentUser) return;
     shownHash = location.hash;
-    const [rawSection, rawTab] = location.hash.replace(/^#\/?/, "").split("/");
-    const section = SECTIONS[rawSection] ? rawSection : "home";
-    const tabs = window.ImagePage.TABS;
-    const tab = tabs.find((t) => t.key === rawTab) ? rawTab : tabs[0].key;
-    const navKey = section === "image" ? `image/${tab}` : section;
+    const parts = location.hash.replace(/^#\/?/, "").split("/");
+    const key = parts[0] === "image" ? parts[1] : parts[0];
+    const area = window.ImagePage.TABS.find((t) => t.key === key); // Feature / BYK / Gen Prompt 중 하나, 없으면 Home
+    const navKey = area ? area.key : "home";
 
-    document.querySelectorAll("[data-page]").forEach((p) => (p.hidden = p.dataset.page !== section));
+    document.querySelectorAll("[data-page]").forEach((p) => (p.hidden = p.dataset.page !== (area ? "prompt" : "home")));
     document.querySelectorAll("[data-nav]").forEach((el) => {
       const active = el.dataset.nav === navKey;
       el.classList.toggle("is-active", active);
-      el.classList.toggle("is-open", el.dataset.nav === section && !active);
       if (active) el.setAttribute("aria-current", "page");
       else el.removeAttribute("aria-current");
     });
 
-    const crumbs = ["System Prompt Manager", SECTIONS[section]];
-    if (section === "image") crumbs.push(tabs.find((t) => t.key === tab).label);
+    const crumbs = [APP_NAME, area ? area.label : "Home"];
     $("#breadcrumb").innerHTML = crumbs
-      .map((c, i) => `<span class="${i === 0 ? "breadcrumb__root" : i === crumbs.length - 1 ? "breadcrumb__current" : "breadcrumb__mid"}">${c}</span>`)
+      .map((c, i) => `<span class="${i === 0 ? "breadcrumb__root" : "breadcrumb__current"}">${c}</span>`)
       .join(SEP_ICON);
 
-    if (section === "image") {
-      window.ImagePage.mount($("#image-page"), { tab, user: currentUser, canEdit: currentUser.role === "Editor", openModal, closeModal });
+    if (area) {
+      $("#page-title").textContent = area.label;
+      window.ImagePage.mount($("#image-page"), { tab: area.key, user: currentUser, canEdit: currentUser.role === "Editor", openModal, closeModal });
     }
     window.scrollTo(0, 0);
   }
 
-  // 저장하지 않은 실험안이 있는데 다른 메뉴·탭으로 가려 하면, 주소를 되돌리고 경고 창을 띄운다.
+  // 저장하지 않은 실험안이 있는데 다른 메뉴로 가려 하면, 주소를 되돌리고 경고 창을 띄운다.
   // 벗어나겠다고 하면 그때 이동한다.
   window.addEventListener("hashchange", () => {
     if (!window.ImagePage.hasUnsaved()) return route();
