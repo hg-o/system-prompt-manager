@@ -24,6 +24,13 @@
 (function () {
   "use strict";
 
+  // Apps Script 웹 앱 안에서 열렸으면 실제 서버(스프레드시트·Drive)를 쓰고,
+  // 아니면(Vercel 등 정적 사이트) 메모리에만 있는 샘플 데이터로 동작한다.
+  const LIVE = typeof google !== "undefined" && !!(google.script && google.script.run);
+  const server = (action, payload) => window.Backend.call(action, payload); // app.js 가 만든다
+  // 바뀌지 않는 고유 ID (버전·설계안·실험안·비교 이미지). 번호·글자는 표시용이라 식별자로 쓰지 않는다
+  const uid = (prefix) => `${prefix}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+
   // BYK 의 하위 항목. 항목마다 Feature · Gen Prompt 와 같은 화면을 쓰고 데이터를 따로 가진다
   const BYK_SUBS = [
     "INPUT_SAFETY_CHECK",
@@ -78,10 +85,10 @@
     String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
   // ---------- 복제 ----------
-  // 실험안: { letter, title, purpose, format, example, saved: "temp"(임시저장) | "saved"(저장) }
+  // 실험안: { id, letter, title, purpose, format, example, saved: "temp"(임시저장) | "saved"(저장) }
   // 이미지는 실험안이 아니라 비교 이미지(version.comparisons)에 실험안별로 붙는다
   const cloneExp = (e) => ({ ...e });
-  const copyExp = (e, letter = e.letter) => ({ ...e, letter, saved: "saved" });
+  const copyExp = (e, letter = e.letter) => ({ ...e, id: uid("exp"), letter, saved: "saved" });
   const makeFinal = (e) => ({ ...copyExp(e, FINAL), source: e.letter });
 
   // ---------- 본문 서식 (실험 설계안 직접 작성) ----------
@@ -404,11 +411,8 @@
   }
 
   // 실험 설계안: { id, type: "file" | "text", createdAt, saved: "temp"(임시저장) | "saved", file?: { name, url }, title?, purpose?, body?(서식 HTML) }
-  let designSeq = 0;
-  const newDesignId = () => `d${++designSeq}`;
-  let cmpSeq = 0;
-  const newCmpId = () => `c${++cmpSeq}`;
-  const copyDesigns = (list) => list.map((d) => ({ ...d, file: d.file ? { ...d.file } : null }));
+  const newDesignId = () => uid("des");
+  const newCmpId = () => uid("cmp");
   const DESIGN_TYPES = { file: "파일 첨부", text: "직접 작성" };
   const designTitle = (d) => (d.type === "file" ? d.file.name : d.title);
   const mainDesign = (v) => v.designs.find((d) => d.id === v.mainDesign) || null;
@@ -435,6 +439,7 @@
   function sampleExperiment(tabLabel, vNo, letter) {
     const id = `V${vNo}-${letter}`;
     return {
+      id: uid("exp"),
       letter,
       title: `[샘플] ${tabLabel} ${id} 실험`,
       purpose: `[샘플] ${id}에서 확인하려는 개선 목적을 적습니다.`,
@@ -500,6 +505,7 @@
 
     return [
       {
+        id: uid("ver"),
         no: 1,
         status: "final",
         createdAt: "2026-10-02",
@@ -524,6 +530,7 @@
         final: v1final,
       },
       {
+        id: uid("ver"),
         no: 2,
         status: "testing",
         createdAt: "2026-11-03",
@@ -561,8 +568,10 @@
   // tabKey → { versions, selected: 버전 index | null(최신), view: 보고 있는 단계 | null(진행 단계), exp: 열어 본 실험 letter | null(전체보기) }
   // 데이터를 따로 가지는 단위: feature, gen-prompt, 그리고 BYK 의 하위 항목마다 하나 (키: "byk/INPUT_SAFETY_CHECK")
   const AREAS = TABS.flatMap((t) => (t.subs ? t.subs.map((sub) => ({ key: `${t.key}/${sub}`, label: sub })) : [t]));
+  // 서버를 쓸 때는 화면에 들어갈 때 불러온다 (loaded: 불러왔는지, rev: 서버의 저장 번호, error: 불러오기 오류)
+  const emptyArea = () => ({ versions: [], selected: null, view: null, exp: null, rev: 0, loaded: false, error: "" });
   const state = Object.fromEntries(
-    AREAS.map((t, i) => [t.key, { versions: seed(t.label, 140 + i * 70), selected: null, view: null, exp: null }])
+    AREAS.map((t, i) => [t.key, LIVE ? emptyArea() : { versions: seed(t.label, 140 + i * 70), selected: null, view: null, exp: null }])
   );
 
   // ---------- 화면 ----------
@@ -641,7 +650,161 @@
     if (ctx && ctx.tab !== options.tab) resetView();
     ctx = { ...VIEW_DEFAULTS, opinionDraft: {}, ...ctx, ...options, container };
     if (first) bind(container);
+    if (saveTab && saveTab !== ctx.tab) flushSave(); // 다른 영역으로 옮기면 미뤄 둔 저장을 바로 보낸다
+    if (LIVE && !tabState().loaded) loadArea(ctx.tab);
+    else render();
+  }
+
+  // ---------- 서버 연동 (Apps Script 웹 앱에서만) ----------
+  // 불러오기: 영역에 처음 들어갈 때 그 영역의 버전 전체를 받는다.
+  function loadArea(tab) {
+    const ts = state[tab];
+    ts.error = "";
+    ts.loaded = false;
     render();
+    server("loadArea", { tab })
+      .then((data) => {
+        if (!data.ok) throw new Error(data.message);
+        Object.assign(ts, { versions: data.versions, rev: data.rev, loaded: true, selected: null, view: null, exp: null });
+      })
+      .catch((err) => {
+        ts.error = (err && err.message) || "내용을 불러오지 못했습니다.";
+      })
+      .then(() => {
+        if (ctx && ctx.tab === tab) render();
+      });
+  }
+
+  // 저장: 내용이 바뀌면(touch) 잠깐 기다렸다가 그 영역의 버전 전체를 서버에 보낸다. 요청은 하나씩 차례로 보낸다.
+  // 투표·의견은 여기로 저장하지 않는다 (syncVoting). 다른 사람이 먼저 저장했으면 서버가 최신 내용을 돌려준다.
+  const SAVE_DELAY_MS = 1200;
+  let saveTimer = null;
+  let saveTab = null;
+  let inFlight = 0;
+  let saving = Promise.resolve();
+  const isSaving = () => !!saveTimer || inFlight > 0;
+
+  function persist() {
+    if (!LIVE) return;
+    if (saveTab && saveTab !== ctx.tab) flushSave();
+    saveTab = ctx.tab;
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(flushSave, SAVE_DELAY_MS);
+  }
+
+  function flushSave() {
+    clearTimeout(saveTimer);
+    saveTimer = null;
+    const tab = saveTab;
+    saveTab = null;
+    if (!tab) return;
+    inFlight++;
+    saving = saving
+      .then(() => {
+        const ts = state[tab];
+        return server("saveArea", { tab, baseRev: ts.rev, versions: JSON.parse(JSON.stringify(ts.versions)) }).then((data) => {
+          if (data.ok) ts.rev = data.rev;
+          else if (data.conflict) {
+            Object.assign(ts, { versions: data.versions, rev: data.rev, selected: null, view: null, exp: null });
+            if (ctx.tab === tab) {
+              resetView();
+              render();
+            }
+            toast(data.message);
+          } else throw new Error(data.message);
+        });
+      })
+      .catch((err) => toast((err && err.message) || "저장하지 못했습니다. 잠시 후 다시 시도해 주세요."))
+      .then(() => {
+        inFlight--;
+      });
+  }
+
+  // 투표·의견: 화면에 먼저 반영하고 서버에 보낸 뒤, 서버가 돌려준 그 비교 이미지의 최신 투표·의견으로 맞춘다
+  function syncVoting(c, action, payload) {
+    if (!LIVE) return;
+    const tab = ctx.tab;
+    flushSave();
+    inFlight++;
+    saving = saving
+      .then(() => server(action, { tab, comparisonId: c.id, ...payload }))
+      .then((data) => {
+        if (!data.ok) throw new Error(data.message);
+        c.votes = data.votes;
+        c.opinions = data.opinions;
+        const active = document.activeElement;
+        const typing = active && ctx.container.contains(active) && /^(TEXTAREA|INPUT)$/.test(active.tagName);
+        if (ctx.tab === tab && !typing) render();
+      })
+      .catch((err) => {
+        toast((err && err.message) || "반영하지 못했습니다.");
+        if (ctx.tab === tab) loadArea(tab);
+      })
+      .then(() => {
+        inFlight--;
+      });
+  }
+
+  // 파일 올리기 → { name, url }. 서버를 쓸 때는 Drive 폴더에 올리고 url 은 "drive:<파일 ID>" 가 된다
+  const fileCache = {}; // "drive:<ID>" → 화면에서 바로 쓸 수 있는 blob 주소
+  const fileLoads = {};
+  const isDrive = (url) => String(url).startsWith("drive:");
+  const BLANK = "data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==";
+  const imgSrc = (url) => fileCache[url] || (isDrive(url) ? BLANK : url);
+  const driveAttr = (url) => (isDrive(url) && !fileCache[url] ? ` data-drive="${esc(url)}"` : "");
+
+  function storeFile(file, kind) {
+    if (!LIVE) return Promise.resolve({ name: file.name, url: URL.createObjectURL(file) });
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result).split(",")[1] || "");
+      reader.onerror = () => reject(new Error("파일을 읽지 못했습니다."));
+      reader.readAsDataURL(file);
+    })
+      .then((data) => server("upload", { kind, name: file.name, mime: file.type, data }))
+      .then((res) => {
+        if (!res.ok) throw new Error(res.message);
+        fileCache[res.url] = URL.createObjectURL(file);
+        return { name: res.name, url: res.url };
+      });
+  }
+
+  // Drive 에 있는 파일 내용을 서버에서 받아 blob 주소로 바꾼다 (한 번 받은 것은 다시 받지 않는다)
+  function loadFile(url) {
+    if (fileCache[url] || !isDrive(url)) return Promise.resolve(fileCache[url] || url);
+    if (!fileLoads[url])
+      fileLoads[url] = server("fileData", { id: url.slice(6) })
+        .then((data) => {
+          if (!data.ok) throw new Error(data.message);
+          const bytes = Uint8Array.from(atob(data.data), (ch) => ch.charCodeAt(0));
+          return (fileCache[url] = URL.createObjectURL(new Blob([bytes], { type: data.mime })));
+        })
+        .catch((err) => {
+          delete fileLoads[url];
+          throw err;
+        });
+    return fileLoads[url];
+  }
+
+  // 화면에 있는 Drive 이미지를 채운다
+  function resolveFiles() {
+    document.querySelectorAll("img[data-drive]").forEach((img) => {
+      const url = img.dataset.drive;
+      loadFile(url)
+        .then((src) => {
+          if (img.dataset.drive !== url) return;
+          img.src = src;
+          img.removeAttribute("data-drive");
+        })
+        .catch(() => {});
+    });
+  }
+
+  // 로그아웃하면 불러온 내용을 버린다 (다시 로그인하면 새로 불러온다)
+  function reset() {
+    if (!LIVE) return;
+    AREAS.forEach((a) => Object.assign(state[a.key], emptyArea()));
+    if (ctx) resetView();
   }
 
   // ---------- 확인 창 ----------
@@ -700,7 +863,7 @@
 
   // 새로고침·창 닫기: 브라우저 기본 경고창이 뜬다 (문구는 브라우저가 정한다)
   window.addEventListener("beforeunload", (e) => {
-    if (!hasUnsaved()) return;
+    if (!hasUnsaved() && !isSaving()) return;
     e.preventDefault();
     e.returnValue = "";
   });
@@ -797,7 +960,9 @@
         const title = designTitle(d) || "제목 없음";
         const link =
           d.type === "file"
-            ? `<a class="design-link" href="${esc(d.file.url)}" download="${esc(d.file.name)}">${esc(title)}</a>`
+            ? isDrive(d.file.url)
+              ? `<button type="button" class="design-link" data-action="download-file" data-id="${d.id}">${esc(title)}</button>`
+              : `<a class="design-link" href="${esc(d.file.url)}" download="${esc(d.file.name)}">${esc(title)}</a>`
             : `<button type="button" class="design-link" data-action="open-design" data-id="${d.id}">${esc(title)}</button>`;
         return `
           <tr class="${isMain ? "is-main" : ""}" data-design-row="${d.id}">
@@ -1000,10 +1165,11 @@
         let media;
         if (img)
           media =
-            `<button type="button" class="cmp-slot__view" data-action="view-img" data-cmp="${c.id}" data-exp="${e.letter}" aria-label="${id} 이미지 크게 보기"><img src="${esc(img.url)}" alt="${esc(img.name)}" /></button>` +
+            `<button type="button" class="cmp-slot__view" data-action="view-img" data-cmp="${c.id}" data-exp="${e.letter}" aria-label="${id} 이미지 크게 보기"><img src="${esc(imgSrc(img.url))}"${driveAttr(img.url)} alt="${esc(img.name)}" /></button>` +
             (editable
               ? `<button type="button" class="cmp-slot__remove" data-action="remove-cmp-img" data-cmp="${c.id}" data-exp="${e.letter}" aria-label="${id} 이미지 삭제" title="이미지 삭제">×</button>`
               : "");
+        else if (uploading.has(`${c.id}:${e.letter}`)) media = `<span class="cmp-slot__none">올리는 중…</span>`;
         else if (editable)
           media = `<label class="cmp-slot__add">
                <input type="file" accept=".png,.jpg,.jpeg,image/png,image/jpeg" hidden data-action="add-cmp-img" data-cmp="${c.id}" data-exp="${e.letter}" />
@@ -1110,6 +1276,17 @@
   // ---------- 그리기 ----------
   function render() {
     const { versions } = tabState();
+    // 서버에서 불러오는 중이거나 불러오지 못한 경우
+    if (LIVE && !tabState().loaded) {
+      const error = tabState().error;
+      ctx.container.innerHTML = `
+        <section class="panel">
+          <div class="empty-state">
+            ${error ? `<p>${esc(error)}</p><button type="button" class="btn btn--primary btn--sm" data-action="reload-area">다시 불러오기</button>` : `<p>불러오는 중입니다…</p>`}
+          </div>
+        </section>`;
+      return;
+    }
     // 버전을 모두 지운 경우
     if (!versions.length) {
       ctx.container.innerHTML = `
@@ -1226,6 +1403,7 @@
 
     ctx.cmpError = null;
     ctx.container.querySelectorAll("textarea").forEach(autoGrow);
+    resolveFiles();
   }
 
   function autoGrow(el) {
@@ -1239,6 +1417,7 @@
     v.updatedAt = today();
     const el = ctx.container.querySelector("[data-updated]");
     if (el) el.textContent = v.updatedAt;
+    persist();
   }
 
   // 실험안 내용이 바뀌었을 때: 작성 페이지면 '저장 필요' 표시만 하고, Vn-Final 이면 바로 반영한다
@@ -1268,6 +1447,7 @@
   function addVersion(fields) {
     const versions = tabState().versions;
     versions.push({
+      id: uid("ver"),
       no: versions.length + 1,
       status: "design",
       createdAt: today(),
@@ -1278,6 +1458,7 @@
       comparisons: [],
       ...fields,
     });
+    persist();
     selectVersion(null);
     window.scrollTo(0, 0);
   }
@@ -1319,7 +1500,7 @@
       dirty: false,
       error: "",
       note: "",
-      data: { letter: next, title: "", purpose: "", format: "", example: "", saved: null },
+      data: { id: uid("exp"), letter: next, title: "", purpose: "", format: "", example: "", saved: null },
     };
     render();
     ctx.container.querySelector(".exp-section").scrollIntoView({ block: "start" });
@@ -1501,6 +1682,7 @@
     const ts = tabState();
     ts.versions = ts.versions.filter((x) => x !== v);
     ts.versions.forEach((x, i) => (x.no = i + 1));
+    persist();
     selectVersion(null);
     window.scrollTo(0, 0);
   }
@@ -1542,6 +1724,8 @@
   }
 
   // 실험안별 이미지 올리기: 칸마다 1장, png · jpg · jpeg 만
+  const uploading = new Set(); // 올리는 중인 칸 "비교 이미지 id:실험안 글자"
+
   function addCmpImage(id, letter, file) {
     const c = findCmp(id);
     if (!can.editDraft() || !c || !file) return;
@@ -1549,9 +1733,24 @@
       ctx.cmpError = { id, letter, message: "png, jpg, jpeg 파일만 올릴 수 있습니다." };
       return render();
     }
-    c.images[letter] = { name: file.name, url: URL.createObjectURL(file) };
-    touch();
+    const key = `${id}:${letter}`;
+    const tab = ctx.tab;
+    uploading.add(key);
     render();
+    storeFile(file, "image")
+      .then((stored) => {
+        uploading.delete(key);
+        if (ctx.tab !== tab || findCmp(id) !== c || !can.editDraft()) return;
+        c.images[letter] = stored;
+        touch();
+        render();
+      })
+      .catch((err) => {
+        uploading.delete(key);
+        if (ctx.tab !== tab) return;
+        ctx.cmpError = { id, letter, message: (err && err.message) || "이미지를 올리지 못했습니다." };
+        render();
+      });
   }
 
   // ---------- 동작 ----------
@@ -1641,12 +1840,23 @@
           return render();
         }
         const cv = currentVersion();
-        const d = { id: newDesignId(), type: "file", createdAt: today(), saved: "saved", file: { name: f.name, url: URL.createObjectURL(f) } };
-        cv.designs.unshift(d); // 최신순
-        if (!mainDesign(cv)) cv.mainDesign = d.id;
         ctx.designError = null;
-        touch();
         render();
+        if (LIVE) toast("파일을 올리는 중입니다…");
+        storeFile(f, "design")
+          .then((stored) => {
+            if (currentVersion() !== cv || !can.editDesign()) return;
+            const d = { id: newDesignId(), type: "file", createdAt: today(), saved: "saved", file: stored };
+            cv.designs.unshift(d); // 최신순
+            if (!mainDesign(cv)) cv.mainDesign = d.id;
+            touch();
+            render();
+            if (LIVE) toast("파일을 올렸습니다.");
+          })
+          .catch((err) => {
+            ctx.designError = (err && err.message) || "파일을 올리지 못했습니다.";
+            render();
+          });
       } else if (el.dataset.action === "main-design") {
         if (!can.editDesign()) return render();
         currentVersion().mainDesign = el.value;
@@ -1663,6 +1873,9 @@
 
       switch (el.dataset.action) {
         // ----- 버전 -----
+        case "reload-area":
+          loadArea(ctx.tab);
+          break;
         case "new-version":
           newVersion();
           break;
@@ -1681,7 +1894,9 @@
           if (!ctx.canEdit || v.status !== "final" || !v.final) return;
           {
             const { source, ...first } = copyExp(v.final, LETTERS[0]);
-            addVersion({ status: "draft", designs: copyDesigns(v.designs), mainDesign: v.mainDesign, experiments: [first], comparisons: [] });
+            const designs = v.designs.map((d) => ({ ...d, id: newDesignId(), file: d.file ? { ...d.file } : null }));
+            const main = designs[v.designs.findIndex((d) => d.id === v.mainDesign)];
+            addVersion({ status: "draft", designs, mainDesign: main ? main.id : null, experiments: [first], comparisons: [] });
           }
           break;
         case "go-back":
@@ -1714,6 +1929,23 @@
           ctx.designMenu = false;
           ctx.designForm = { id: d.id, saved: d.saved, title: d.title, purpose: d.purpose, body: d.body, error: "" };
           render();
+          break;
+        }
+        // Drive 에 올린 설계안 파일 내려받기
+        case "download-file": {
+          const d = v.designs.find((x) => x.id === el.dataset.id);
+          if (!d || !d.file) return;
+          toast("파일을 준비하는 중입니다…");
+          loadFile(d.file.url)
+            .then((src) => {
+              const a = document.createElement("a");
+              a.href = src;
+              a.download = d.file.name;
+              document.body.appendChild(a);
+              a.click();
+              a.remove();
+            })
+            .catch(() => toast("파일을 내려받지 못했습니다."));
           break;
         }
         case "design-form-close":
@@ -1845,7 +2077,10 @@
           const c = findCmp(el.dataset.cmp);
           const img = c && c.images[letter];
           if (!img) return;
-          document.getElementById("image-modal-img").src = img.url;
+          document.getElementById("image-modal-img").src = imgSrc(img.url);
+          if (driveAttr(img.url)) document.getElementById("image-modal-img").dataset.drive = img.url;
+          else document.getElementById("image-modal-img").removeAttribute("data-drive");
+          resolveFiles();
           document.getElementById("image-modal-img").alt = img.name;
           document.getElementById("image-modal-name").textContent = `비교 이미지 ${v.comparisons.indexOf(c) + 1} · V${v.no}-${letter}`;
           ctx.openModal(document.getElementById("image-modal"));
@@ -1861,6 +2096,7 @@
           if (mine) c.votes = c.votes.filter((x) => x !== mine);
           else c.votes.push({ letter, userId: ctx.user.id, name: ctx.user.name, at: today() });
           render();
+          syncVoting(c, "vote", { letter, on: !mine });
           break;
         }
         // 의견: 비교 이미지마다 한 사람이 하나. 비우고 누르면 등록하지 않는다
@@ -1878,6 +2114,7 @@
           delete ctx.opinionDraft[c.id];
           render();
           toast(mine ? "의견이 수정되었습니다." : "의견이 등록되었습니다.");
+          syncVoting(c, "opinion", { text });
           break;
         }
         case "delete-opinion": {
@@ -1889,6 +2126,7 @@
               c.opinions = c.opinions.filter((x) => x.userId !== ctx.user.id);
               delete ctx.opinionDraft[c.id];
               render();
+              syncVoting(c, "opinion", { text: "" });
             },
             { okLabel: "삭제", danger: true }
           );
@@ -1926,5 +2164,5 @@
   }
 
   // hasUnsaved / guardLeave: 메뉴 이동·로그아웃 때 app.js 가 저장 안 된 실험안이 있는지 확인하는 데 쓴다
-  window.ImagePage = { TABS, mount, hasUnsaved, guardLeave };
+  window.ImagePage = { TABS, mount, hasUnsaved, guardLeave, reset };
 })();

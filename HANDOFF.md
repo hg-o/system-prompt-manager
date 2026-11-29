@@ -1,19 +1,18 @@
 # 개발자 인계 문서
 
-Image Prompt Manager(이전 이름: System Prompt Manager) FE 프로토타입을 실제 서비스로 만들 때 필요한 사항을 모은 문서입니다.
+Image Prompt Manager(이전 이름: System Prompt Manager)의 화면 동작 규칙과 서버 구조, 실제 서비스로 다듬을 때 필요한 사항을 모은 문서입니다.
 전달할 사항이 생길 때마다 이 문서에 추가하고, 맨 아래 [변경 기록](#변경-기록)에 날짜와 함께 남깁니다.
 
 ## 1. 현재 상태
 
-- 정적 HTML/CSS/JS 프로토타입입니다(`index.html`, `style.css`, `app.js`, `image.js`). 빌드 과정은 없습니다.
-- 화면 이동은 해시 라우팅입니다: `#/home`, `#/feature`, `#/byk`, `#/byk/하위항목`(예: `#/byk/COVER_ENHANCE`), `#/gen-prompt`. 예전 주소(`#/image/feature` 등)로 들어와도 같은 화면이 나옵니다.
-- **서버·DB와 연결되어 있지 않습니다.**
-  - 로그인은 어떤 아이디·비밀번호(빈 값 포함)로도 성공합니다. 시연용 예외는 아래에 있습니다.
-  - 권한 신청은 저장되지 않고 완료 안내만 띄웁니다.
-- 서버 호출은 `app.js`의 `callApi(action, payload)` 목업 하나에 모여 있습니다. 이 함수를 실제 API 호출로 바꾸면 됩니다.
-- **시연용 아이디:** 아이디에 `pending`이 들어가면 승인 대기 안내창이, `rejected`가 들어가면 반려 안내창이 뜹니다. `viewer`가 들어가면 Viewer 권한(투표만 가능, 나머지 읽기 전용)으로 로그인되고, 그 밖에는 Editor로 로그인됩니다. 예: `pending@webtoon.com`, `rejected@webtoon.com`, `viewer@webtoon.com`. 백엔드를 붙일 때 이 분기는 지워야 합니다.
-- **Feature / BYK / Gen Prompt 화면 데이터는 메모리에만 있습니다.** 새로고침하면 샘플 데이터(Feature, Gen Prompt, BYK의 하위 항목마다 V1 최종·V2 의견수렴중, `[샘플]` 표시)로 돌아갑니다. 올린 이미지도 브라우저 안에서만 보입니다.
-- Vercel에 정적 사이트로 배포되어 있습니다.
+- 화면은 정적 HTML/CSS/JS입니다(`index.html`, `style.css`, `app.js`, `image.js`). 빌드 과정은 없습니다.
+- **같은 화면 코드가 두 가지 방식으로 동작합니다.** `app.js`·`image.js`의 `LIVE` 값(Apps Script 안에서 열렸는지)으로 갈립니다.
+  - **Apps Script 웹 앱(실제 저장):** `apps-script/` 폴더의 파일을 Apps Script 프로젝트에 넣어 배포합니다. 화면도 Apps Script가 띄우고(`HtmlService`), 서버 호출은 `google.script.run.api(action, payload, token)` 하나입니다. 데이터는 스프레드시트 `database`와 Drive 폴더 `file`, `image`에 저장합니다. 설치 방법은 `README.md`, 서버 구조는 아래 9번에 있습니다.
+  - **정적 사이트(시연용, Vercel):** 서버 없이 메모리의 샘플 데이터(`[샘플]` 표시)로 동작합니다. 새로고침하면 처음으로 돌아가고, 어떤 아이디·비밀번호로도 로그인됩니다.
+- 화면 이동 주소: `#/home`, `#/feature`, `#/byk`, `#/byk/하위항목`(예: `#/byk/COVER_ENHANCE`), `#/gen-prompt`. 예전 주소(`#/image/feature` 등)로 들어와도 같은 화면이 나옵니다. Apps Script 웹 앱은 화면이 iframe 안에 있어 `location.hash`를 쓰지 못하므로, 주소를 변수로 들고 `google.script.history`로 주소창에만 반영합니다.
+- **시연용 아이디(정적 사이트에서만):** 아이디에 `pending`이 들어가면 승인 대기 안내창이, `rejected`가 들어가면 반려 안내창이 뜹니다. `viewer`가 들어가면 Viewer 권한으로 로그인되고, 그 밖에는 Editor로 로그인됩니다.
+- `apps-script/`의 html 파일 네 개는 `build_gas.py`가 화면 파일에서 만든 것입니다. 화면을 고치면 `python build_gas.py`를 다시 실행해야 합니다.
+- **Apps Script 서버 코드는 실제 Apps Script에서 실행해 확인하지 못했습니다.** Apps Script 기능(시트, Drive 등)을 흉내 낸 브라우저 테스트로 로그인·저장·불러오기·투표·파일 올리기 흐름만 확인했습니다. 실제 배포 후 확인이 필요합니다.
 
 ## 2. 화면 흐름
 
@@ -69,7 +68,7 @@ Image Prompt Manager(이전 이름: System Prompt Manager) FE 프로토타입을
 ### 로그인 상태 유지
 
 - 새로고침해도 로그인이 유지되어야 합니다.
-- 프로토타입은 `localStorage`의 `spm_user` 키에 사용자 정보를 저장해 흉내 냅니다. 로그아웃하면 지웁니다.
+- `localStorage`의 `spm_user` 키에 사용자 정보(Apps Script 웹 앱에서는 로그인 토큰 포함)를 저장합니다. 로그아웃하면 지웁니다.
 - 실제 구현에서는 서버가 발급한 세션이나 토큰으로 바꿔야 합니다. 예: HttpOnly 쿠키. `localStorage`의 사용자 정보는 위조할 수 있으므로 권한 판단에 쓰면 안 됩니다.
 - 로그인 유지 중에 관리자가 `activate`를 `FALSE`로 바꾸면 어떻게 할지는 정해지지 않았습니다(7번).
 
@@ -277,6 +276,7 @@ Image Prompt Manager(이전 이름: System Prompt Manager) FE 프로토타입을
 {
   versions: [
     {
+      id: "ver_mh3k2a9x1f",        // 바뀌지 않는 고유 ID (화면에서 만든다)
       no: 2,                       // V2. 삭제하면 다시 매겨지는 표시용 번호 (식별자 아님)
       status: "testing",           // 진행 단계: design | draft | testing | done | final
       createdAt: "2026-11-03",     // 버전 생성일
@@ -292,7 +292,7 @@ Image Prompt Manager(이전 이름: System Prompt Manager) FE 프로토타입을
       mainDesign: "d2",            // 대표 설계안의 id (없으면 null)
       finalLetter: null,           // 의견수렴중에서 확정한 최종안 (확정 전에는 null)
       experiments: [
-        { letter: "A", saved: "saved",                           // saved: "temp"(임시저장) | "saved"(저장)
+        { id: "exp_mh3k2b7c2d", letter: "A", saved: "saved",     // saved: "temp"(임시저장) | "saved"(저장)
           title: "...", purpose: "...", format: "...", example: "..." }   // 이미지는 여기 없고 comparisons 에 있다
       ],
       comparisons: [               // 비교 이미지 (만든 순서. 번호 1, 2, … 는 배열 순서에서 계산)
@@ -336,9 +336,9 @@ Image Prompt Manager(이전 이름: System Prompt Manager) FE 프로토타입을
 - **삭제 범위:** 프로토타입은 최종 버전도 삭제할 수 있고, 실험안은 실험안 작성 단계가 진행 중일 때만 삭제할 수 있습니다. 최종 버전 삭제를 막을지 정해야 합니다.
 - **삭제 복구:** 삭제하면 바로 사라집니다. 휴지통(복구) 기능이나 삭제 기록이 필요한지 정해야 합니다.
 - **대표 설계안의 쓰임:** 지금은 버전 삭제 확인 창에 제목으로만 쓰입니다. 다른 화면에서도 쓸지 정해야 합니다.
-- **동시 수정:** 여러 Editor가 같은 버전을 동시에 고칠 때의 처리(마지막 저장 우선, 잠금 등)를 정해야 합니다.
+- **동시 수정:** Apps Script 웹 앱은 같은 영역을 두 Editor가 동시에 고치면 나중에 저장한 사람의 변경을 버리고 최신 내용을 다시 불러옵니다(9번). 이대로 갈지, 항목 단위로 합칠지 정해야 합니다.
 - **저장 방식:** 실험안과 실험 설계안(직접 작성)은 `임시저장` / `저장` 버튼으로 저장합니다. 비교 이미지(캐릭터·생성 프롬프트·이미지), `Vn-Final`, 대표 설계안 선택은 입력 즉시 반영됩니다. 비교 이미지와 `Vn-Final`에도 저장 버튼을 둘지 정해야 합니다.
-- **로그인 유지 기간:** 얼마나 유지할지(예: 브라우저를 닫을 때까지, N일)를 정해야 합니다.
+- **로그인 유지 기간:** Apps Script 웹 앱은 7일로 해 두었습니다(`SESSION_DAYS`). 이대로 갈지 정해야 합니다.
 - **로그인 중 반려·권한 변경:** 로그인 유지 중에 `activate`나 `role`이 바뀌면 바로 로그아웃시킬지 정해야 합니다.
 - **별도 관리자 화면:** 시트에서 직접 승인·반려하는 대신 관리자 화면이 필요한지 정해야 합니다.
 
@@ -347,8 +347,49 @@ Image Prompt Manager(이전 이름: System Prompt Manager) FE 프로토타입을
 | 방식 | 결과 | 참고 커밋 |
 | --- | --- | --- |
 | 정적 페이지 → Google Apps Script 웹 앱(`fetch`) | 회사 Workspace 정책상 웹 앱 접근 권한을 "모든 사용자"로 열 수 없습니다(webtoon.com 계정만 가능). 그래서 외부 도메인에서 호출하면 Google 로그인으로 넘겨져 실패합니다. | `5cd2aa1` |
-| Apps Script 웹 앱이 화면까지 띄우기(`HtmlService` + `google.script.run`) | 동작 가능한 구조입니다. 다만 Apps Script 안에서만 돌기 때문에 Vercel에는 배포할 수 없습니다. | `716cbaf` |
+| Apps Script 웹 앱이 화면까지 띄우기(`HtmlService` + `google.script.run`) | **지금 쓰는 방식입니다(9번).** Apps Script 안에서만 돌기 때문에 Vercel 주소로는 실제 저장이 되지 않습니다. | `716cbaf`, 현재 `apps-script/` |
 | Vercel 서버 함수 + Google 서비스 계정으로 Sheets API 직접 호출 | 코드만 작성했고 실행은 해 보지 않았습니다. 서비스 계정에 시트를 공유해야 하는데, 회사 정책상 외부 계정 공유가 막혀 있을 수 있습니다. 이 코드는 신청 시 `activate`를 `FALSE` 체크박스로 넣으므로, 위 승인 상태 규칙에 맞게 고쳐야 합니다. | `e1b21a1` |
+
+## 9. Apps Script 서버 (`apps-script/Code.gs`)
+
+회사 Workspace 정책상 Apps Script 웹 앱은 webtoon.com 계정만 열 수 있어 외부 사이트(Vercel)에서 호출할 수 없습니다(8번). 그래서 Apps Script가 화면까지 띄우는 방식으로 연결했습니다.
+
+### 저장 위치
+
+| 무엇 | 어디 |
+| --- | --- |
+| 계정 | 스프레드시트 `database`의 `users` 시트. 원래 있던 머리글(`name`, `ID`, `password`, `permission`, `activate`)을 그대로 쓰고, `password_hash`, `salt`, `requested_at` 열을 오른쪽에 추가합니다. `permission` 열을 권한(role)으로 읽습니다. `password` 열은 쓰지 않습니다(원문 저장 금지). |
+| 버전·설계안·실험안·비교 이미지·투표·의견 | 같은 스프레드시트의 `versions`, `designs`, `experiments`, `comparisons`, `comparison_images`, `votes`, `opinions` 시트. 열 구성은 `database.xlsx`와 같고(`Code.gs`의 `TABLES`), 시트·머리글이 없으면 자동으로 만듭니다. |
+| 실험 설계안 파일 | Drive 폴더 `file` |
+| 비교 이미지 | Drive 폴더 `image` |
+
+- 예전 구조의 `experiment_images` 시트는 더 이상 쓰지 않습니다(지워도 됩니다).
+- 시트의 모든 칸은 일반 글 서식으로 씁니다(날짜·숫자로 바뀌지 않게). `=`, `+`, `-`, `@`로 시작하는 글은 수식으로 실행되지 않게 앞에 `'`를 붙여 저장합니다.
+- 파일 주소는 `drive:<파일 ID>` 형식으로 저장합니다. 화면은 `fileData` 요청으로 파일 내용을 받아 보여주므로, 파일을 링크로 공유할 필요가 없습니다.
+
+### 요청 (`api(action, payload, token)`)
+
+| action | 누가 | 하는 일 |
+| --- | --- | --- |
+| `login` | 누구나 | 3번 규격 그대로. 성공하면 `token`도 함께 내려 줍니다. |
+| `signup` | 누구나 | 3번 규격 그대로. `activate`는 빈 칸으로 저장합니다. |
+| `loadArea` `{ tab }` | 로그인한 사람 | 영역 하나(`feature`, `gen-prompt`, `byk/항목`)의 버전 전체를 5번의 데이터 구조로 돌려줍니다. `rev`(저장 번호)도 함께. |
+| `saveArea` `{ tab, baseRev, versions }` | Editor | 영역 하나의 버전 전체를 보낸 내용으로 바꿔 씁니다. 화면은 내용이 바뀔 때마다 1.2초 뒤에 이 요청을 보냅니다. |
+| `vote` `{ tab, comparisonId, letter, on }` | 로그인한 사람 | 비교 이미지의 실험안 이미지에 투표하거나 취소합니다. 그 비교 이미지의 최신 투표·의견을 돌려줍니다. |
+| `opinion` `{ tab, comparisonId, text }` | 로그인한 사람 | 내 의견을 등록·수정합니다. `text`가 비면 삭제합니다. |
+| `upload` `{ kind, name, mime, data }` | Editor | 파일(base64)을 Drive 폴더에 올리고 `drive:<ID>`를 돌려줍니다. `kind`는 `image` 또는 `design`. |
+| `fileData` `{ id }` | 로그인한 사람 | `file`·`image` 폴더에 있는 파일의 내용(base64)을 돌려줍니다. |
+
+### 알아 둘 점
+
+- **로그인 토큰:** 로그인하면 서버가 서명한 토큰(아이디·이름·권한·만료 시각, 7일)을 내려 주고, 화면은 `localStorage`(`spm_user`)에 두었다가 요청마다 보냅니다. 서버는 토큰으로 사용자를 확인합니다. 서명 열쇠는 스크립트 속성 `TOKEN_SECRET`에 자동으로 만들어집니다. 토큰이 유효한 동안에는 `activate`나 권한이 바뀌어도 반영되지 않습니다(7번).
+- **투표·의견은 따로 저장합니다.** `saveArea`는 화면이 보낸 투표·의견을 쓰지 않고 시트에 있던 것을 그대로 둡니다. 그래서 Editor가 내용을 저장해도 다른 사람의 투표가 지워지지 않습니다. 지워진 비교 이미지·실험안의 투표와, 의견수렴중 이전 단계로 돌아간 버전의 투표·의견만 지웁니다.
+- **동시 수정:** 영역마다 저장 번호(`rev`, 스크립트 속성 `rev:<영역>`)가 있습니다. 저장할 때 화면이 알고 있는 번호와 서버 번호가 다르면(다른 Editor가 먼저 저장) 저장하지 않고 "다른 사람이 먼저 수정했습니다. 최신 내용을 불러왔습니다."를 띄우며 최신 내용으로 바꿉니다. 이때 방금 고친 내용은 사라집니다.
+- **저장 단위가 큽니다.** 저장할 때마다 영역의 버전 전체를 다시 쓰고, 시트 전체를 읽고 씁니다. 사용자가 적을 때를 기준으로 한 단순한 방식이라, 데이터가 많아지면 느려집니다. 그때는 항목 단위 저장으로 바꾸거나 별도 DB로 옮겨야 합니다.
+- **서버가 검사하는 것:** 로그인 여부, Editor 여부(저장·올리기), 영역 이름, 파일 확장자, 투표·의견은 의견수렴중 단계에서만, 글자 수 일부(제목 100자, 개선 목적 500자, 캐릭터 100자, 의견 500자는 잘라서 저장), 한 칸 50,000자 초과 시 오류.
+- **서버가 아직 검사하지 않는 것:** 단계별 권한(잠긴 단계의 데이터 변경 금지), 단계 진행 조건, 실험 설계안 본문의 HTML 거르기(화면에서 보여줄 때 `sanitizeRich`로 거르므로 스크립트가 실행되지는 않습니다), 로그인 시도 횟수 제한. 5번의 '서버에서도 반드시 다시 검사할 것'은 여전히 남은 일입니다.
+- **이미지 불러오기:** 이미지마다 `fileData` 요청을 한 번씩 보내므로 비교 이미지가 많으면 처음 열 때 느립니다. 한 번 받은 이미지는 그 화면 세션 동안 다시 받지 않습니다.
+- **비밀번호 해시:** salt를 붙인 SHA-256입니다. Apps Script에 비밀번호 전용 해시(bcrypt 등)가 없어 이렇게 했습니다(6번 참고).
 
 ## 변경 기록
 
@@ -378,3 +419,4 @@ Image Prompt Manager(이전 이름: System Prompt Manager) FE 프로토타입을
 - 2026-11-29: 이름을 Image Prompt Manager로 변경. LLM 메뉴·화면 삭제. Image와 하위 메뉴를 한 단계씩 올려 사이드바를 Home / Feature / BYK / Gen Prompt로 구성하고, Home에 Feature / BYK / Gen Prompt 버튼 3개를 둠. 화면 안의 탭 삭제. 주소를 `#/feature`, `#/byk`, `#/gen-prompt`로 변경(예전 `#/image/...` 주소도 동작).
 - 2026-11-29: 실험안 작성·의견수렴중 개편. 실험안의 `생성 이미지` 칸 삭제, 전체보기의 실험안을 갤러리 카드에서 목록으로 변경, 목록 아래에 `비교 이미지` 영역 추가(자동 번호, 캐릭터·생성 프롬프트·실험안별 이미지 1장). 후보 확정 조건에 비교 이미지 1개 이상·빈 이미지 칸 없음 추가, 넘어가지 못하는 이유를 안내 상자와 붉은 강조로 표시. 투표를 실험안 단위(이유 필수)에서 비교 이미지별 실험안 이미지 단위(여러 개 가능)로 바꾸고, 의견은 비교 이미지별 선택 입력으로 분리. 데이터 구조에서 실험안의 `images`·`votes` 삭제, 버전에 `comparisons[]` 추가.
 - 2026-11-29: BYK에 하위 항목 10개(`INPUT_SAFETY_CHECK` ~ `IMAGE_SAFETY_CHECK`) 드롭다운 추가. BYK에 들어가면 드롭다운만 나오고 항목을 골라야 화면이 나옴. 항목마다 Feature · Gen Prompt와 같은 화면을 쓰고 데이터는 따로 가짐. 주소 `#/byk/항목` 추가.
+- 2026-11-29: Apps Script 웹 앱으로 실제 저장 연결. `apps-script/Code.gs`(서버)와 `build_gas.py`(화면 파일 변환) 추가. 계정·버전·실험안·비교 이미지·투표·의견은 스프레드시트 `database`에, 설계안 파일은 Drive `file` 폴더에, 비교 이미지는 `image` 폴더에 저장. 화면은 Apps Script 안에서는 서버를, 정적 사이트에서는 시연용 샘플을 씀. 버전·실험안에 고유 ID 추가. 1번을 다시 쓰고 9번(서버 구조) 신설.

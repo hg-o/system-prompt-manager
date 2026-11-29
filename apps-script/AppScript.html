@@ -1,0 +1,423 @@
+<script>
+(function () {
+  "use strict";
+
+  // 아이디는 @webtoon.com 회사 이메일만 허용한다
+  const EMAIL_RE = /^[^\s@]+@webtoon\.com$/;
+  const ROLES = ["Editor", "Viewer"];
+
+  const $ = (sel) => document.querySelector(sel);
+
+  // 승인 대기·반려 안내창 문구
+  const CONTACT = "문의 담당자 : 오하경 (hagyoung.o@webtoon.com)";
+  const STATUS_MESSAGES = {
+    pending: "승인 대기 중입니다.",
+    rejected: "승인이 반려되었습니다.",
+  };
+  const SESSION_KEY = "spm_user"; // 로그인 유지용 localStorage 키
+
+  // ---------- API (프로토타입 목업) ----------
+  // 실제 서버 없이 응답을 흉내 낸다. 백엔드를 붙일 때 이 함수만 바꾸면 된다.
+  //
+  // 기대하는 응답 형식
+  //   login  요청 { id, password }             → { ok: true, user: { id, name, role } }        activate = TRUE
+  //                                              { ok: false, status: "pending" }             activate = 빈 칸 (승인 대기)
+  //                                              { ok: false, status: "rejected" }            activate = FALSE (반려)
+  //                                              { ok: false, message }                       그 밖의 실패 (비밀번호 불일치 등)
+  //   signup 요청 { name, id, password, role } → { ok: true }
+  //                                              { ok: false, field?, message }   (field 가 있으면 해당 입력칸 아래에 표시)
+  //
+  // 프로토타입 시연용: 아이디에 "pending" 이 들어가면 승인 대기, "rejected" 가 들어가면 반려 안내창이 뜬다.
+  // "viewer" 가 들어가면 Viewer 권한(읽기 전용)으로 로그인된다. 그 밖에는 어떤 아이디·비밀번호로도 Editor 로 로그인된다.
+  const MOCK_DELAY_MS = 600;
+
+  // Apps Script 웹 앱 안에서 열렸으면 실제 서버를 부른다 (apps-script/Code.gs 의 api 함수).
+  // 로그인하면 받은 토큰을 이후 요청마다 함께 보내고, 서버는 토큰으로 사용자를 확인한다.
+  const LIVE = typeof google !== "undefined" && !!(google.script && google.script.run);
+  let token = null;
+
+  function callServer(action, payload) {
+    return new Promise((resolve, reject) => {
+      google.script.run
+        .withSuccessHandler(resolve)
+        .withFailureHandler((err) => reject(new Error((err && err.message) || "서버에 연결하지 못했습니다.")))
+        .api(action, payload, token);
+    });
+  }
+
+  // image.js 가 쓰는 서버 호출. 로그인이 만료됐으면 로그인 화면으로 돌려보낸다
+  window.Backend = {
+    live: LIVE,
+    call(action, payload) {
+      return callServer(action, payload).then((data) => {
+        if (data && data.auth && currentUser) {
+          logout();
+          showFormError(loginError, data.message);
+        }
+        return data;
+      });
+    },
+  };
+
+  function callApi(action, payload) {
+    if (LIVE) return callServer(action, payload);
+    return new Promise((resolve) => {
+      setTimeout(() => {
+        if (action === "login") {
+          const id = payload.id || "guest@webtoon.com";
+          if (id.includes("pending")) return resolve({ ok: false, status: "pending" });
+          if (id.includes("rejected")) return resolve({ ok: false, status: "rejected" });
+          const role = id.includes("viewer") ? "Viewer" : "Editor";
+          resolve({ ok: true, user: { id, name: id.split("@")[0], role } });
+        } else {
+          resolve({ ok: true });
+        }
+      }, MOCK_DELAY_MS);
+    });
+  }
+
+  function setLoading(btn, loading) {
+    btn.disabled = loading;
+    btn.classList.toggle("is-loading", loading);
+  }
+
+  function showFormError(el, msg) {
+    el.textContent = msg || "";
+    el.hidden = !msg;
+  }
+
+  // ---------- 모달 ----------
+  let lastFocus = null;
+
+  function openModal(modal) {
+    lastFocus = document.activeElement;
+    modal.hidden = false;
+    document.body.style.overflow = "hidden";
+    const first = modal.querySelector("input, select, [data-close].btn");
+    if (first) first.focus();
+  }
+
+  function closeModal(modal) {
+    modal.hidden = true;
+    if (!document.querySelector(".modal:not([hidden])")) {
+      document.body.style.overflow = "";
+      if (lastFocus) lastFocus.focus();
+    }
+  }
+
+  document.querySelectorAll(".modal").forEach((modal) => {
+    modal.querySelectorAll("[data-close]").forEach((el) =>
+      el.addEventListener("click", () => {
+        if (modal.id === "signup-modal") resetSignup();
+        closeModal(modal);
+      })
+    );
+  });
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    const open = [...document.querySelectorAll(".modal:not([hidden])")].pop();
+    if (!open) return;
+    if (open.id === "signup-modal") resetSignup();
+    closeModal(open);
+  });
+
+  // ---------- 로그인 ----------
+  const loginForm = $("#login-form");
+  const loginError = $("#login-error");
+  const loginBtn = $("#login-submit");
+
+  loginForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    showFormError(loginError, "");
+
+    const id = loginForm.elements.id.value.trim().toLowerCase();
+    const password = loginForm.elements.password.value;
+
+    // 프로토타입: 어떤 아이디·비밀번호(빈 값 포함)로도 로그인된다.
+
+    setLoading(loginBtn, true);
+    try {
+      const data = await callApi("login", { id, password });
+      if (!data.ok) {
+        if (STATUS_MESSAGES[data.status]) showStatus(data.status);
+        else showFormError(loginError, data.message || "로그인에 실패했습니다.");
+        return;
+      }
+      token = data.token || null;
+      try {
+        localStorage.setItem(SESSION_KEY, JSON.stringify({ ...data.user, token }));
+      } catch (err) {
+        // 저장소를 못 쓰는 환경이면 새로고침할 때 다시 로그인한다
+      }
+      showHome(data.user);
+    } catch (err) {
+      showFormError(loginError, err.message);
+    } finally {
+      setLoading(loginBtn, false);
+    }
+  });
+
+  // ---------- 승인 대기 / 반려 안내 ----------
+  const statusModal = $("#status-modal");
+
+  function showStatus(status) {
+    statusModal.querySelectorAll("[data-status]").forEach((el) => (el.hidden = el.dataset.status !== status));
+    $("#status-message").textContent = STATUS_MESSAGES[status];
+    $("#status-contact").textContent = CONTACT;
+    openModal(statusModal);
+  }
+
+  // ---------- 로그인 후 화면 ----------
+  // 로그인 정보는 localStorage 에 두어 새로고침하거나 창을 다시 열어도 유지한다. 로그아웃하면 지운다.
+  const loginView = $("#login-view");
+  const homeView = $("#home-view");
+  let currentUser = null;
+
+  function showHome(user) {
+    currentUser = user;
+    $("#user-name").textContent = user.name;
+    $("#user-role").textContent = user.role;
+    loginView.hidden = true;
+    homeView.hidden = false;
+    document.body.classList.add("is-app");
+    route();
+  }
+
+  $("#logout").addEventListener("click", () => window.ImagePage.guardLeave(logout));
+
+  function logout() {
+    currentUser = null;
+    token = null;
+    try {
+      localStorage.removeItem(SESSION_KEY);
+    } catch (err) {
+      // 무시
+    }
+    window.ImagePage.reset();
+    loginForm.reset();
+    homeView.hidden = true;
+    loginView.hidden = false;
+    document.body.classList.remove("is-app");
+    if (LIVE) liveHash = "";
+    else history.replaceState(null, "", location.pathname + location.search);
+    shownHash = "";
+  }
+
+  // ---------- 화면 이동 (해시 라우팅) ----------
+  // #/home, #/feature, #/byk, #/byk/하위항목(예: #/byk/COVER_ENHANCE), #/gen-prompt
+  // BYK 처럼 하위 항목이 있는 영역은 드롭다운만 보여주고, 항목을 골라야 화면(폼)이 나온다
+  // (예전 주소 #/image/feature 등으로 들어와도 같은 화면을 보여준다)
+  const APP_NAME = "Image Prompt Manager";
+  const SEP_ICON =
+    '<svg class="breadcrumb__sep" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>';
+
+  // Apps Script 웹 앱은 화면이 iframe 안에 있어 주소(location.hash)를 쓸 수 없다.
+  // 그래서 주소를 변수(liveHash)로 들고 있고, google.script.history 로 브라우저 주소창에만 반영한다.
+  let liveHash = "";
+  const getHash = () => (LIVE ? liveHash : location.hash);
+  function setHash(hash) {
+    if (!LIVE) location.hash = hash;
+    else if (hash !== liveHash) navigate(hash);
+  }
+  function navigate(target) {
+    const go = () => {
+      liveHash = target;
+      try {
+        google.script.history.replace(null, {}, target.replace(/^#/, ""));
+      } catch (err) {
+        // 주소창에 반영하지 못해도 화면 이동은 한다
+      }
+      route();
+    };
+    window.ImagePage.guardLeave(go); // 저장 안 된 실험안이 있으면 경고 후 이동
+  }
+  if (LIVE) {
+    // 메뉴·버튼의 링크(#/...)를 눌렀을 때
+    document.addEventListener("click", (e) => {
+      const link = e.target.closest && e.target.closest('a[href^="#/"]');
+      if (!link) return;
+      e.preventDefault();
+      setHash(link.getAttribute("href"));
+    });
+    // 처음 열 때 주소창의 # 뒷부분으로 화면을 정한다
+    google.script.url.getLocation((loc) => {
+      if (!loc.hash || liveHash) return;
+      liveHash = "#" + loc.hash.replace(/^#/, "");
+      if (currentUser) route();
+    });
+  }
+
+  let shownHash = ""; // 지금 화면에 보이는 주소 (저장 안 된 실험안 경고에서 취소하면 여기로 되돌린다)
+
+  function route() {
+    if (!currentUser) return;
+    shownHash = getHash();
+    const parts = getHash().replace(/^#\/?/, "").split("/");
+    const [key, subKey] = parts[0] === "image" ? parts.slice(1) : parts;
+    const area = window.ImagePage.TABS.find((t) => t.key === key); // Feature / BYK / Gen Prompt 중 하나, 없으면 Home
+    const sub = (area && area.subs && area.subs.find((s) => s === subKey)) || null; // 고른 하위 항목 (없으면 null)
+    const navKey = area ? area.key : "home";
+
+    document.querySelectorAll("[data-page]").forEach((p) => (p.hidden = p.dataset.page !== (area ? "prompt" : "home")));
+    document.querySelectorAll("[data-nav]").forEach((el) => {
+      const active = el.dataset.nav === navKey;
+      el.classList.toggle("is-active", active);
+      if (active) el.setAttribute("aria-current", "page");
+      else el.removeAttribute("aria-current");
+    });
+
+    const crumbs = [APP_NAME, area ? area.label : "Home"];
+    if (sub) crumbs.push(sub);
+    $("#breadcrumb").innerHTML = crumbs
+      .map((c, i) => `<span class="${i === crumbs.length - 1 ? "breadcrumb__current" : "breadcrumb__root"}">${c}</span>`)
+      .join(SEP_ICON);
+
+    if (area) {
+      $("#page-title").textContent = area.label;
+      // 하위 항목 드롭다운: 하위 항목이 있는 영역에서만 보인다
+      const hasSubs = !!area.subs;
+      $("#sub-pick").hidden = !hasSubs;
+      if (hasSubs) {
+        subSelect.dataset.area = area.key;
+        subSelect.innerHTML =
+          `<option value="">항목을 선택하세요</option>` +
+          area.subs.map((s) => `<option value="${s}" ${s === sub ? "selected" : ""}>${s}</option>`).join("");
+        subSelect.dataset.current = sub || "";
+      }
+      // 하위 항목을 아직 고르지 않았으면 드롭다운만 보여준다
+      const ready = !hasSubs || !!sub;
+      $("#image-page").hidden = !ready;
+      if (ready)
+        window.ImagePage.mount($("#image-page"), {
+          tab: sub ? `${area.key}/${sub}` : area.key,
+          user: currentUser,
+          canEdit: currentUser.role === "Editor",
+          openModal,
+          closeModal,
+        });
+    }
+    window.scrollTo(0, 0);
+  }
+
+  // 하위 항목 드롭다운: 고르면 주소를 바꾼다 (화면은 hashchange 에서 바뀐다).
+  // 저장 안 된 실험안 경고에서 취소할 수 있으므로 드롭다운 표시는 일단 되돌려 둔다.
+  const subSelect = $("#sub-select");
+  subSelect.addEventListener("change", () => {
+    const value = subSelect.value;
+    subSelect.value = subSelect.dataset.current;
+    setHash(`#/${subSelect.dataset.area}${value ? `/${value}` : ""}`);
+  });
+
+  // 저장하지 않은 실험안이 있는데 다른 메뉴로 가려 하면, 주소를 되돌리고 경고 창을 띄운다.
+  // 벗어나겠다고 하면 그때 이동한다.
+  window.addEventListener("hashchange", () => {
+    if (!window.ImagePage.hasUnsaved()) return route();
+    const target = location.hash;
+    history.replaceState(null, "", location.pathname + location.search + shownHash);
+    window.ImagePage.guardLeave(() => {
+      location.hash = target;
+    });
+  });
+
+  try {
+    const saved = JSON.parse(localStorage.getItem(SESSION_KEY) || "null");
+    // 서버를 쓸 때는 토큰이 있어야 로그인을 이어 간다 (토큰이 만료됐으면 첫 요청에서 로그인 화면으로 돌아간다)
+    if (saved && saved.name && (!LIVE || saved.token)) {
+      token = saved.token || null;
+      showHome({ id: saved.id, name: saved.name, role: saved.role });
+    }
+  } catch (e) {
+    // 저장된 로그인 정보를 읽지 못하면 로그인 화면에서 시작한다
+  }
+
+  // ---------- 회원가입 ----------
+  const signupModal = $("#signup-modal");
+  const doneModal = $("#done-modal");
+  const signupForm = $("#signup-form");
+  const signupError = $("#signup-error");
+  const signupBtn = $("#signup-submit");
+
+  $("#open-signup").addEventListener("click", () => openModal(signupModal));
+
+  function setFieldError(name, msg) {
+    const input = signupForm.elements[name];
+    const err = signupForm.querySelector(`.field__error[data-for="${name}"]`);
+    input.classList.toggle("is-invalid", !!msg);
+    err.textContent = msg || "";
+  }
+
+  function validateSignup(v) {
+    const errors = {};
+    if (!v.name) errors.name = "이름을 입력해 주세요.";
+    else if (v.name.length > 100) errors.name = "이름은 100자 이내로 입력해 주세요.";
+
+    if (!v.id) errors.id = "회사 이메일 주소를 입력해 주세요.";
+    else if (!EMAIL_RE.test(v.id)) errors.id = "@webtoon.com 이메일 주소만 사용할 수 있습니다.";
+
+    if (!v.password) errors.password = "비밀번호를 입력해 주세요.";
+    else if (
+      v.password.length < 8 ||
+      !/[A-Za-z]/.test(v.password) ||
+      !/[0-9]/.test(v.password) ||
+      !/[^A-Za-z0-9]/.test(v.password)
+    ) errors.password = "영문, 숫자, 기호를 모두 포함해 8자 이상 입력해 주세요.";
+
+    if (!ROLES.includes(v.role)) errors.role = "권한을 선택해 주세요.";
+    return errors;
+  }
+
+  function readSignup() {
+    return {
+      name: signupForm.elements.name.value.trim(),
+      id: signupForm.elements.id.value.trim().toLowerCase(),
+      password: signupForm.elements.password.value,
+      role: signupForm.elements.role.value,
+    };
+  }
+
+  function resetSignup() {
+    signupForm.reset();
+    ["name", "id", "password", "role"].forEach((n) => setFieldError(n, ""));
+    showFormError(signupError, "");
+  }
+
+  // 입력 중에는 해당 필드 에러만 지운다
+  ["name", "id", "password", "role"].forEach((n) => {
+    const evt = n === "role" ? "change" : "input";
+    signupForm.elements[n].addEventListener(evt, () => setFieldError(n, ""));
+  });
+
+  signupForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    showFormError(signupError, "");
+
+    const values = readSignup();
+    const errors = validateSignup(values);
+    ["name", "id", "password", "role"].forEach((n) => setFieldError(n, errors[n]));
+    const firstInvalid = ["name", "id", "password", "role"].find((n) => errors[n]);
+    if (firstInvalid) {
+      signupForm.elements[firstInvalid].focus();
+      return;
+    }
+
+    setLoading(signupBtn, true);
+    try {
+      const data = await callApi("signup", values);
+      if (!data.ok) {
+        if (data.field) setFieldError(data.field, data.message);
+        else showFormError(signupError, data.message || "신청에 실패했습니다.");
+        return;
+      }
+      resetSignup();
+      signupModal.hidden = true;
+      openModal(doneModal);
+    } catch (err) {
+      showFormError(signupError, err.message);
+    } finally {
+      setLoading(signupBtn, false);
+    }
+  });
+})();
+
+</script>

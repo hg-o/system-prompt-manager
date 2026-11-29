@@ -30,7 +30,36 @@
   // "viewer" 가 들어가면 Viewer 권한(읽기 전용)으로 로그인된다. 그 밖에는 어떤 아이디·비밀번호로도 Editor 로 로그인된다.
   const MOCK_DELAY_MS = 600;
 
+  // Apps Script 웹 앱 안에서 열렸으면 실제 서버를 부른다 (apps-script/Code.gs 의 api 함수).
+  // 로그인하면 받은 토큰을 이후 요청마다 함께 보내고, 서버는 토큰으로 사용자를 확인한다.
+  const LIVE = typeof google !== "undefined" && !!(google.script && google.script.run);
+  let token = null;
+
+  function callServer(action, payload) {
+    return new Promise((resolve, reject) => {
+      google.script.run
+        .withSuccessHandler(resolve)
+        .withFailureHandler((err) => reject(new Error((err && err.message) || "서버에 연결하지 못했습니다.")))
+        .api(action, payload, token);
+    });
+  }
+
+  // image.js 가 쓰는 서버 호출. 로그인이 만료됐으면 로그인 화면으로 돌려보낸다
+  window.Backend = {
+    live: LIVE,
+    call(action, payload) {
+      return callServer(action, payload).then((data) => {
+        if (data && data.auth && currentUser) {
+          logout();
+          showFormError(loginError, data.message);
+        }
+        return data;
+      });
+    },
+  };
+
   function callApi(action, payload) {
+    if (LIVE) return callServer(action, payload);
     return new Promise((resolve) => {
       setTimeout(() => {
         if (action === "login") {
@@ -114,7 +143,12 @@
         else showFormError(loginError, data.message || "로그인에 실패했습니다.");
         return;
       }
-      localStorage.setItem(SESSION_KEY, JSON.stringify(data.user));
+      token = data.token || null;
+      try {
+        localStorage.setItem(SESSION_KEY, JSON.stringify({ ...data.user, token }));
+      } catch (err) {
+        // 저장소를 못 쓰는 환경이면 새로고침할 때 다시 로그인한다
+      }
       showHome(data.user);
     } catch (err) {
       showFormError(loginError, err.message);
@@ -153,12 +187,19 @@
 
   function logout() {
     currentUser = null;
-    localStorage.removeItem(SESSION_KEY);
+    token = null;
+    try {
+      localStorage.removeItem(SESSION_KEY);
+    } catch (err) {
+      // 무시
+    }
+    window.ImagePage.reset();
     loginForm.reset();
     homeView.hidden = true;
     loginView.hidden = false;
     document.body.classList.remove("is-app");
-    history.replaceState(null, "", location.pathname + location.search);
+    if (LIVE) liveHash = "";
+    else history.replaceState(null, "", location.pathname + location.search);
     shownHash = "";
   }
 
@@ -170,12 +211,48 @@
   const SEP_ICON =
     '<svg class="breadcrumb__sep" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>';
 
+  // Apps Script 웹 앱은 화면이 iframe 안에 있어 주소(location.hash)를 쓸 수 없다.
+  // 그래서 주소를 변수(liveHash)로 들고 있고, google.script.history 로 브라우저 주소창에만 반영한다.
+  let liveHash = "";
+  const getHash = () => (LIVE ? liveHash : location.hash);
+  function setHash(hash) {
+    if (!LIVE) location.hash = hash;
+    else if (hash !== liveHash) navigate(hash);
+  }
+  function navigate(target) {
+    const go = () => {
+      liveHash = target;
+      try {
+        google.script.history.replace(null, {}, target.replace(/^#/, ""));
+      } catch (err) {
+        // 주소창에 반영하지 못해도 화면 이동은 한다
+      }
+      route();
+    };
+    window.ImagePage.guardLeave(go); // 저장 안 된 실험안이 있으면 경고 후 이동
+  }
+  if (LIVE) {
+    // 메뉴·버튼의 링크(#/...)를 눌렀을 때
+    document.addEventListener("click", (e) => {
+      const link = e.target.closest && e.target.closest('a[href^="#/"]');
+      if (!link) return;
+      e.preventDefault();
+      setHash(link.getAttribute("href"));
+    });
+    // 처음 열 때 주소창의 # 뒷부분으로 화면을 정한다
+    google.script.url.getLocation((loc) => {
+      if (!loc.hash || liveHash) return;
+      liveHash = "#" + loc.hash.replace(/^#/, "");
+      if (currentUser) route();
+    });
+  }
+
   let shownHash = ""; // 지금 화면에 보이는 주소 (저장 안 된 실험안 경고에서 취소하면 여기로 되돌린다)
 
   function route() {
     if (!currentUser) return;
-    shownHash = location.hash;
-    const parts = location.hash.replace(/^#\/?/, "").split("/");
+    shownHash = getHash();
+    const parts = getHash().replace(/^#\/?/, "").split("/");
     const [key, subKey] = parts[0] === "image" ? parts.slice(1) : parts;
     const area = window.ImagePage.TABS.find((t) => t.key === key); // Feature / BYK / Gen Prompt 중 하나, 없으면 Home
     const sub = (area && area.subs && area.subs.find((s) => s === subKey)) || null; // 고른 하위 항목 (없으면 null)
@@ -228,7 +305,7 @@
   subSelect.addEventListener("change", () => {
     const value = subSelect.value;
     subSelect.value = subSelect.dataset.current;
-    location.hash = `#/${subSelect.dataset.area}${value ? `/${value}` : ""}`;
+    setHash(`#/${subSelect.dataset.area}${value ? `/${value}` : ""}`);
   });
 
   // 저장하지 않은 실험안이 있는데 다른 메뉴로 가려 하면, 주소를 되돌리고 경고 창을 띄운다.
@@ -244,9 +321,13 @@
 
   try {
     const saved = JSON.parse(localStorage.getItem(SESSION_KEY) || "null");
-    if (saved && saved.name) showHome(saved);
+    // 서버를 쓸 때는 토큰이 있어야 로그인을 이어 간다 (토큰이 만료됐으면 첫 요청에서 로그인 화면으로 돌아간다)
+    if (saved && saved.name && (!LIVE || saved.token)) {
+      token = saved.token || null;
+      showHome({ id: saved.id, name: saved.name, role: saved.role });
+    }
   } catch (e) {
-    localStorage.removeItem(SESSION_KEY);
+    // 저장된 로그인 정보를 읽지 못하면 로그인 화면에서 시작한다
   }
 
   // ---------- 회원가입 ----------
