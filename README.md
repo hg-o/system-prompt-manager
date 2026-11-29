@@ -46,6 +46,8 @@ python build_gas.py
 
 **시트에 계정을 직접 적을 때:** `name`, `ID`, `password`, `permission`(`Editor` / `Viewer` / `Admin`), `activate`(`TRUE`)를 적으면 됩니다. 그 계정으로 처음 로그인하면 `password` 칸의 글이 해시로 옮겨지고 `password` 칸은 비워집니다. `Admin`은 `Editor`와 같은 일을 할 수 있습니다.
 
+**비밀번호를 바꿔 줄 때:** 그 계정의 `password` 칸에 새 비밀번호를 적으면 됩니다. `password` 칸에 글이 있으면 그것이 지금 비밀번호이고(예전 비밀번호는 더 이상 안 됨), 새 비밀번호로 로그인하면 해시로 옮겨지고 칸이 비워집니다.
+
 ## 파일
 
 | 파일 | 설명 |

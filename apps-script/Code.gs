@@ -152,16 +152,17 @@ function login_(b) {
   if (!found) return fail;
   const row = found.values;
 
-  if (String(row[col.password_hash])) {
-    if (hash_(password, String(row[col.salt])) !== String(row[col.password_hash])) return fail;
-  } else {
-    // 관리자가 시트에 직접 적은 계정: password 칸의 글과 비교하고, 맞으면 해시로 바꿔 저장한 뒤 password 칸을 비운다
-    const plain = col.password === undefined ? '' : String(row[col.password]);
-    if (!plain || plain !== password) return fail;
+  // password 칸에 글이 있으면 그것이 지금 비밀번호다 (관리자가 시트에 직접 적은 새 계정, 또는 비밀번호 재설정).
+  // 맞으면 해시로 바꿔 저장하고 password 칸을 비운다. 칸이 비어 있으면 저장된 해시와 비교한다.
+  const plain = col.password === undefined ? '' : String(row[col.password]);
+  if (plain) {
+    if (plain !== password) return fail;
     const salt = Utilities.getUuid();
     sheet.getRange(found.rowIndex, col.password_hash + 1).setValue(hash_(password, salt));
     sheet.getRange(found.rowIndex, col.salt + 1).setValue(salt);
     sheet.getRange(found.rowIndex, col.password + 1).setValue('');
+  } else if (!String(row[col.password_hash]) || hash_(password, String(row[col.salt])) !== String(row[col.password_hash])) {
+    return fail;
   }
 
   // 승인 상태는 아이디·비밀번호가 맞을 때만 알려 준다
