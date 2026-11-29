@@ -17,8 +17,9 @@ const SPREADSHEET_ID = '1DZaLuzsIrT3cKZqDXv-Z65bEuGMi1Vah8TchlGrsahg';
 const FILE_FOLDER_ID = '1fIqCf20F-NU1eT7OnYY6yZpVYuYDhH7A';
 const IMAGE_FOLDER_ID = '1f2X-d1rG5I85hYI8r-YNuNzE3MNOdieq';
 const APP_NAME = 'Image Prompt Manager';
-// 지금 배포된 서버 코드의 버전. 로그인 화면 아래에 보인다 (새 코드가 반영됐는지 확인하는 용도). 서버 코드를 고칠 때마다 올린다
-const SERVER_VERSION = '2026-11-29.6';
+// 배포 버전. 코드를 고칠 때마다 올린다. build_gas.py 가 이 값을 html 파일 네 개에도 찍어 넣고,
+// 화면(로그인 화면 아래, 사이드바 아래)은 다섯 파일의 버전이 모두 같은지 보여준다 (붙여 넣지 않은 파일을 찾는 용도).
+const SERVER_VERSION = '2026-11-29.7';
 
 const ROLES = ['Editor', 'Viewer']; // 권한 신청에서 고를 수 있는 권한
 const EDIT_ROLES = ['Editor', 'Admin']; // 내용을 고칠 수 있는 권한 (Admin 은 시트에 직접 적은 관리자 계정)

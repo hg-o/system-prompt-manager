@@ -376,7 +376,7 @@ Image Prompt Manager(이전 이름: System Prompt Manager)의 화면 동작 규�
 | --- | --- | --- |
 | `login` | 누구나 | 3번 규격 그대로. 성공하면 `token`도 함께 내려 줍니다. |
 | `signup` | 누구나 | 3번 규격 그대로. `activate`는 빈 칸으로 저장합니다. |
-| `version` | 누구나 | 서버 코드의 버전(`SERVER_VERSION`)을 돌려줍니다. 로그인 화면 아래에 표시해 새 코드가 배포됐는지 확인하는 데 씁니다. 서버 코드를 고칠 때마다 값을 올립니다. |
+| `version` | 누구나 | 서버 코드의 버전(`SERVER_VERSION`)을 돌려줍니다. `build_gas.py`가 같은 값을 html 파일 네 개에도 찍어 넣고(`window.__BUILD`, CSS의 `--build`), 화면은 다섯 파일의 버전이 모두 같으면 `버전 …`을, 다르면 파일별 버전을 로그인 화면 아래와 사이드바 아래에 보여줍니다(Apps Script에 붙여 넣지 않은 파일을 찾는 용도). 코드를 고칠 때마다 값을 올리고 `build_gas.py`를 다시 실행합니다. |
 | `changePassword` `{ current, next }` | 로그인한 사람 | 자기 비밀번호를 바꿉니다. 현재 비밀번호가 맞아야 하고, 새 비밀번호는 가입 때와 같은 규칙(영문·숫자·기호 포함 8자 이상)이며 현재 비밀번호와 달라야 합니다. 실패하면 `field`(`current` / `next`)와 `message`를 줍니다. |
 | `loadArea` `{ tab }` | 로그인한 사람 | 영역 하나(`feature`, `gen-prompt`, `byk/항목`)의 버전 전체를 5번의 데이터 구조로 돌려줍니다. `rev`(저장 번호)도 함께. |
 | `saveArea` `{ tab, baseRev, versions }` | Editor | 영역 하나의 버전 전체를 보낸 내용으로 바꿔 씁니다. 화면은 내용이 바뀔 때마다 1.2초 뒤에 이 요청을 보냅니다. |
@@ -429,3 +429,4 @@ Image Prompt Manager(이전 이름: System Prompt Manager)의 화면 동작 규�
 - 2026-11-29: 시트의 `password` 칸에 새 비밀번호를 적으면 비밀번호가 재설정되게 함(이전에는 해시가 이미 있으면 `password` 칸을 무시해서 새 비밀번호로 로그인되지 않았음).
 - 2026-11-29: 비밀번호 변경 추가(상단 바 열쇠 아이콘, `changePassword` 요청). 로그인 화면 아래에 서버 버전 표시 추가(`version` 요청, `SERVER_VERSION`).
 - 2026-11-29: BYK의 실험안에서 `프롬프트 형식`·`프롬프트 예시` 두 칸을 `프롬프트` 한 칸으로 합침(Feature · Gen Prompt는 그대로). 실험안에 `prompt` 필드와 `experiments` 시트의 `prompt` 열 추가(열은 서버가 자동으로 만듦). 서버 버전 2026-11-29.6.
+- 2026-11-29: 배포 버전 표시를 파일별로 확장. `build_gas.py`가 `SERVER_VERSION`을 html 파일 네 개에 찍어 넣고, 화면이 다섯 파일의 버전을 비교해 다르면 파일별 버전을 보여줌(로그인 화면 아래, 사이드바 아래). 버전 2026-11-29.7.

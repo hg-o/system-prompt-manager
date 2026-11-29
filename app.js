@@ -75,16 +75,34 @@
     });
   }
 
-  // 로그인 화면 아래에 지금 배포된 서버 코드의 버전을 보여준다 (새 코드가 반영됐는지 확인하는 용도)
+  // 배포 버전 표시 (로그인 화면 아래, 사이드바 아래).
+  // build_gas.py 가 html 파일 네 개에 Code.gs 의 버전을 찍어 넣는다 (window.__BUILD, CSS 의 --build).
+  // 다섯 파일의 버전이 모두 같으면 그 버전을, 다르면 파일별 버전을 보여준다 (Apps Script 에 붙여 넣지 않은 파일을 찾는 용도).
   if (LIVE) {
-    const versionEl = $("#server-version");
-    const show = (text) => {
-      versionEl.textContent = text;
-      versionEl.hidden = false;
+    const build = window.__BUILD || {};
+    const style = getComputedStyle(document.documentElement).getPropertyValue("--build").trim().replace(/["']/g, "");
+    const show = (text, warn) => {
+      [$("#server-version"), $("#app-version")].forEach((el) => {
+        el.textContent = text;
+        el.hidden = false;
+        el.classList.toggle("is-warn", !!warn);
+      });
+    };
+    const report = (server) => {
+      const files = [
+        ["Code.gs", server],
+        ["Index", build.index],
+        ["Stylesheet", style],
+        ["ImageScript", build.image],
+        ["AppScript", build.app],
+      ].map(([name, v]) => [name, v || "예전"]);
+      const same = files.every(([, v]) => v === files[0][1]) && files[0][1] !== "예전";
+      if (same) show(`버전 ${files[0][1]}`);
+      else show(`파일 버전이 서로 다릅니다 · ${files.map(([name, v]) => `${name} ${v}`).join(" · ")}`, true);
     };
     callServer("version")
-      .then((data) => show(data && data.ok ? `서버 버전 ${data.version}` : "서버 버전을 확인할 수 없습니다. Code.gs 를 바꾼 뒤 '새 버전'으로 배포했는지 확인해 주세요."))
-      .catch(() => show("서버에 연결하지 못했습니다."));
+      .then((data) => report(data && data.ok ? data.version : ""))
+      .catch(() => report(""));
   }
 
   function setLoading(btn, loading) {
