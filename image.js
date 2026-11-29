@@ -9,8 +9,9 @@
 // 다음 단계로는 각 단계의 확정 버튼으로 넘어가고, 의견수렴중·실험완료·최종에서는 '전단계로 돌아가기'로 한 단계 되돌릴 수 있다.
 //
 //   실험 설계    실험 설계안을 여러 개 올린다 ('+ 실험 설계안' → 파일 첨부 / 직접 작성). 목록에서 대표 설계안을 고른다
-//   실험안 작성  실험안(A~J)을 추가·작성(임시저장 / 저장)·삭제. '실험안 후보 확정' → 의견수렴중
-//   의견수렴중   갤러리 카드에서 투표(이유 필수). '최종 선택' → 카드 고르기 → '확정' → 실험완료 (최종안 사본 Vn-Final 생성)
+//   실험안 작성  실험안(A~J)을 추가·작성(임시저장 / 저장)·삭제하고, 그 아래 '비교 이미지'에 실험안별 이미지를 올린다.
+//                '실험안 후보 확정' → 의견수렴중 (비교 이미지가 하나 이상이고 빈 이미지 칸이 없어야 한다)
+//   의견수렴중   비교 이미지마다 실험안 이미지에 투표(여러 개 가능)하고 의견(선택)을 남긴다. '최종 선택' → 목록에서 고르기 → '확정' → 실험완료 (최종안 사본 Vn-Final 생성)
 //   실험완료     Vn-Final 을 다듬고 '최종 확정' → 최종
 //   최종         모두 읽기 전용. '새 버전으로 사본 생성'(최종본 하나를 새 버전의 A안으로)과 '전단계로 돌아가기'만 가능
 //
@@ -30,10 +31,10 @@
   const LETTERS = "ABCDEFGHIJ".split(""); // 한 버전당 실험 최대 10개 (A~J)
   const FINAL = "Final"; // 실험완료 때 만드는 최종본의 이름 (Vn-Final)
   const NEW = "__new"; // 버전 드롭다운 맨 위 "새 버전 추가" 항목의 값
-  const MAX_IMAGES = 10;
   const TITLE_MAX = 100;
   const EXP_PURPOSE_MAX = 500;
-  const VOTE_REASON_MAX = 500;
+  const CHARACTER_MAX = 100; // 비교 이미지의 캐릭터
+  const OPINION_MAX = 500; // 비교 이미지별 의견
   const DELETE_PHRASE = "Delete This Version"; // 삭제 확인 창에 직접 입력해야 하는 문구
   const IMAGE_EXT_RE = /\.(png|jpe?g)$/i;
   const IMAGE_TYPES = ["image/png", "image/jpeg"];
@@ -63,10 +64,10 @@
     String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
   // ---------- 복제 ----------
-  // 이미지 url 은 원본과 같이 쓴다 (프로토타입이라 blob 을 따로 해제하지 않는다)
-  // 실험안: { letter, title, purpose, format, example, images, votes, saved: "temp"(임시저장) | "saved"(저장) }
-  const cloneExp = (e) => ({ ...e, images: e.images.map((img) => ({ ...img })), votes: e.votes.map((x) => ({ ...x })) });
-  const copyExp = (e, letter = e.letter) => ({ ...cloneExp(e), letter, votes: [], saved: "saved" });
+  // 실험안: { letter, title, purpose, format, example, saved: "temp"(임시저장) | "saved"(저장) }
+  // 이미지는 실험안이 아니라 비교 이미지(version.comparisons)에 실험안별로 붙는다
+  const cloneExp = (e) => ({ ...e });
+  const copyExp = (e, letter = e.letter) => ({ ...e, letter, saved: "saved" });
   const makeFinal = (e) => ({ ...copyExp(e, FINAL), source: e.letter });
 
   // ---------- 본문 서식 (실험 설계안 직접 작성) ----------
@@ -391,6 +392,8 @@
   // 실험 설계안: { id, type: "file" | "text", createdAt, saved: "temp"(임시저장) | "saved", file?: { name, url }, title?, purpose?, body?(서식 HTML) }
   let designSeq = 0;
   const newDesignId = () => `d${++designSeq}`;
+  let cmpSeq = 0;
+  const newCmpId = () => `c${++cmpSeq}`;
   const copyDesigns = (list) => list.map((d) => ({ ...d, file: d.file ? { ...d.file } : null }));
   const DESIGN_TYPES = { file: "파일 첨부", text: "직접 작성" };
   const designTitle = (d) => (d.type === "file" ? d.file.name : d.title);
@@ -412,9 +415,10 @@
     { id: "jun.park@webtoon.com", name: "jun.park" },
     { id: "sora.lee@webtoon.com", name: "sora.lee" },
   ];
-  const sampleVote = (i, reason, at) => ({ userId: VOTERS[i].id, name: VOTERS[i].name, reason: `[샘플] ${reason}`, at });
+  const sampleVote = (i, letter, at) => ({ letter, userId: VOTERS[i].id, name: VOTERS[i].name, at });
+  const sampleOpinion = (i, text, at) => ({ userId: VOTERS[i].id, name: VOTERS[i].name, text: `[샘플] ${text}`, at });
 
-  function sampleExperiment(tabLabel, vNo, letter, hue, imageCount, votes = []) {
+  function sampleExperiment(tabLabel, vNo, letter) {
     const id = `V${vNo}-${letter}`;
     return {
       letter,
@@ -422,18 +426,27 @@
       purpose: `[샘플] ${id}에서 확인하려는 개선 목적을 적습니다.`,
       format: `[샘플] ${id} 프롬프트 형식\n\n- 역할:\n- 입력:\n- 출력 형식:`,
       example: `[샘플] ${id} 프롬프트 예시 전문이 여기에 들어갑니다.`,
-      images: Array.from({ length: imageCount }, (_, i) => sampleImage(hue + i * 18, `${id} #${i + 1}`)),
-      votes,
       saved: "saved",
     };
   }
 
+  // 비교 이미지: 같은 캐릭터·같은 생성 프롬프트에 실험안의 변수만 다르게 적용한 이미지를 실험안별로 한 장씩 가진다
+  //   { id, character, prompt, images: { 실험안 letter: { name, url } }, votes: [{ letter, userId, name, at }], opinions: [{ userId, name, text, at }] }
+  // 번호(비교 이미지 1, 2, …)는 배열 순서에서 계산한다
+  function sampleComparison(vNo, no, letters, hue, character, votes = [], opinions = []) {
+    return {
+      id: newCmpId(),
+      character: `[샘플] ${character}`,
+      prompt: `[샘플] 비교 이미지 ${no}의 생성 프롬프트입니다. 모든 실험안에 같은 프롬프트를 넣어 이미지를 만들었습니다.`,
+      images: Object.fromEntries(letters.map((l, i) => [l, sampleImage(hue + i * 55 + no * 20, `V${vNo}-${l} #${no}`)])),
+      votes,
+      opinions,
+    };
+  }
+
   function seed(tabLabel, hue) {
-    const v1a = sampleExperiment(tabLabel, 1, "A", hue, 3, [
-      sampleVote(0, "캐릭터 표정이 가장 자연스럽습니다.", "2026-10-09"),
-      sampleVote(1, "배경 묘사가 프롬프트 의도에 가장 가깝습니다.", "2026-10-10"),
-    ]);
-    const v1b = sampleExperiment(tabLabel, 1, "B", hue + 60, 2, [sampleVote(2, "색감은 B가 더 좋았습니다.", "2026-10-10")]);
+    const v1a = sampleExperiment(tabLabel, 1, "A");
+    const v1b = sampleExperiment(tabLabel, 1, "B");
     const v1final = makeFinal(v1a);
     v1final.title = `[샘플] ${tabLabel} V1 최종본`;
     v1final.purpose = "[샘플] V1-A를 바탕으로 문구를 다듬은 최종본입니다.";
@@ -481,6 +494,18 @@
         designs: [v1design],
         mainDesign: v1design.id,
         experiments: [v1a, v1b],
+        comparisons: [
+          sampleComparison(
+            1,
+            1,
+            ["A", "B"],
+            hue,
+            "캐릭터 가 (정면, 웃는 표정)",
+            [sampleVote(0, "A", "2026-10-09"), sampleVote(1, "A", "2026-10-10"), sampleVote(2, "B", "2026-10-10")],
+            [sampleOpinion(0, "A의 표정이 가장 자연스럽습니다.", "2026-10-09"), sampleOpinion(2, "색감은 B가 더 좋았습니다.", "2026-10-10")]
+          ),
+          sampleComparison(1, 2, ["A", "B"], hue + 30, "캐릭터 나 (전신, 야외 배경)", [sampleVote(1, "A", "2026-10-10")]),
+        ],
         finalLetter: "A",
         final: v1final,
       },
@@ -492,13 +517,26 @@
         confirmedAt: null,
         designs: [v2file, v2design], // 최신순
         mainDesign: v2design.id,
-        experiments: [
-          sampleExperiment(tabLabel, 2, "A", hue + 20, 4, [sampleVote(0, "구도가 안정적입니다.", "2026-11-20")]),
-          sampleExperiment(tabLabel, 2, "B", hue + 90, 2, [
-            sampleVote(1, "선이 가장 깔끔합니다.", "2026-11-21"),
-            sampleVote(2, "요청한 출력 형식을 가장 잘 지킵니다.", "2026-11-22"),
-          ]),
-          sampleExperiment(tabLabel, 2, "C", hue + 160, 1),
+        experiments: [sampleExperiment(tabLabel, 2, "A"), sampleExperiment(tabLabel, 2, "B"), sampleExperiment(tabLabel, 2, "C")],
+        comparisons: [
+          sampleComparison(
+            2,
+            1,
+            ["A", "B", "C"],
+            hue + 20,
+            "캐릭터 가 (정면, 웃는 표정)",
+            [sampleVote(0, "A", "2026-11-20"), sampleVote(1, "B", "2026-11-21"), sampleVote(2, "B", "2026-11-22"), sampleVote(2, "C", "2026-11-22")],
+            [sampleOpinion(1, "B의 선이 가장 깔끔합니다.", "2026-11-21")]
+          ),
+          sampleComparison(
+            2,
+            2,
+            ["A", "B", "C"],
+            hue + 60,
+            "캐릭터 나 (전신, 야외 배경)",
+            [sampleVote(0, "A", "2026-11-20"), sampleVote(1, "B", "2026-11-21")],
+            [sampleOpinion(0, "A의 구도가 안정적입니다.", "2026-11-20")]
+          ),
         ],
         finalLetter: null, // 의견수렴중: 아직 최종안을 고르지 않았다
         final: null,
@@ -515,7 +553,9 @@
   // ctx: { container, tab, canEdit, user, openModal, closeModal } + 화면에만 있는 임시 상태
   //   editor      실험안 작성 페이지 { isNew, dirty, data(작업 사본), error, note }
   //   picking     의견수렴중 '최종 선택' 모드 { letter | null }
-  //   voteDraft   투표 이유 입력 { letter, text, error }
+  //   opinionDraft  비교 이미지별로 적고 있는 의견 { 비교 이미지 id: 글 }
+  //   cmpError    비교 이미지 올리기 오류 { id, letter, message }
+  //   checked     '실험안 후보 확정'을 눌렀지만 넘어가지 못한 상태 (이유와 해당 위치를 강조한다)
   //   designMenu / designForm / designError   실험 설계안 추가 메뉴 / 직접 작성 폼 / 파일 형식 오류
   let ctx = null;
 
@@ -565,10 +605,9 @@
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></svg>';
 
   const VIEW_DEFAULTS = {
-    imgError: null,
-    sectionError: null,
-    voteDraft: null,
-    hero: {},
+    cmpError: null,
+    opinionDraft: {},
+    checked: false,
     editor: null,
     picking: null,
     designMenu: false,
@@ -578,13 +617,13 @@
 
   // 버전·탭·단계가 바뀔 때 화면에만 있는 임시 상태를 지운다
   function resetView() {
-    Object.assign(ctx, VIEW_DEFAULTS, { hero: {} });
+    Object.assign(ctx, VIEW_DEFAULTS, { opinionDraft: {} });
   }
 
   function mount(container, options) {
     const first = !ctx || ctx.container !== container;
     if (ctx && ctx.tab !== options.tab) resetView();
-    ctx = { ...VIEW_DEFAULTS, hero: {}, ...ctx, ...options, container };
+    ctx = { ...VIEW_DEFAULTS, opinionDraft: {}, ...ctx, ...options, container };
     if (first) bind(container);
     render();
   }
@@ -800,57 +839,18 @@
   }
 
   // ---------- 투표 ----------
-  // 의견수렴중 화면에서만 나온다. 의견수렴이 마감된 뒤에는 기록만 보인다.
-  function voteSection(e, compact) {
-    const votes = e.votes || [];
-    const canVote = can.vote();
-    if (!votes.length && !canVote) return "";
-    const mine = ctx.user && votes.find((x) => x.userId === ctx.user.id);
-    const drafting = canVote && ctx.voteDraft && ctx.voteDraft.letter === e.letter;
+  // 투표는 비교 이미지마다, 그 안의 실험안 이미지에 한다 (여러 이미지에 투표 가능). 아래는 그 버전의 모든 표.
+  const allVotes = (v) => v.comparisons.flatMap((c) => c.votes);
 
-    let control = "";
-    if (canVote && mine) control = `<button type="button" class="btn btn--outline btn--xs" data-action="unvote" data-exp="${e.letter}">투표 취소</button>`;
-    else if (canVote && !drafting) control = `<button type="button" class="btn btn--soft btn--xs" data-action="vote-open" data-exp="${e.letter}">투표하기</button>`;
-
-    const composer = drafting
-      ? `<div class="vote-form">
-           <textarea class="input textarea" rows="2" maxlength="${VOTE_REASON_MAX}" data-vote-reason data-exp="${e.letter}"
-             placeholder="투표 이유를 적어 주세요. (${VOTE_REASON_MAX}자 이내)">${esc(ctx.voteDraft.text)}</textarea>
-           <p class="field__error">${esc(ctx.voteDraft.error || "")}</p>
-           <div class="vote-form__actions">
-             <button type="button" class="btn btn--outline btn--xs" data-action="vote-cancel">취소</button>
-             <button type="button" class="btn btn--primary btn--xs" data-action="vote-submit" data-exp="${e.letter}">투표 등록</button>
-           </div>
-         </div>`
-      : "";
-    // 갤러리 카드에서는 내 의견만 보여준다 (전체 의견은 카드를 눌러 들어가면 보인다)
-    const list = (compact ? votes.filter((x) => x === mine) : votes)
-      .map(
-        (x) => `<li class="vote-item${ctx.user && x.userId === ctx.user.id ? " is-mine" : ""}">
-          <div class="vote-item__meta"><b>${esc(x.name)}</b>${ctx.user && x.userId === ctx.user.id ? `<span class="vote-item__me">나</span>` : ""}<span>${x.at}</span></div>
-          <p>${esc(x.reason)}</p></li>`
-      )
-      .join("");
-
-    return `
-      <div class="vote${compact ? " vote--compact" : ""}" data-no-open>
-        <div class="vote__head">
-          <span class="vote__count">투표 <b>${votes.length}</b></span>
-          ${mine ? `<span class="vote__mine">투표함</span>` : ""}
-          <div class="vote__actions">${control}</div>
-        </div>
-        ${composer}
-        ${list ? `<ul class="vote__list">${list}</ul>` : ""}
-      </div>`;
-  }
-
-  // 투표 현황: 실험안마다 전체 표 가운데 받은 표의 비율을 막대로 보여준다 (최다 득표는 강조)
+  // 투표 현황: 모든 비교 이미지의 표를 합쳐, 실험안마다 전체 표 가운데 받은 표의 비율을 막대로 보여준다 (최다 득표는 강조)
   function voteSummary(v) {
-    const total = v.experiments.reduce((sum, e) => sum + e.votes.length, 0);
-    const top = Math.max(0, ...v.experiments.map((e) => e.votes.length));
+    const votes = allVotes(v);
+    const countOf = (letter) => votes.filter((x) => x.letter === letter).length;
+    const total = votes.length;
+    const top = Math.max(0, ...v.experiments.map((e) => countOf(e.letter)));
     const rows = v.experiments
       .map((e) => {
-        const count = e.votes.length;
+        const count = countOf(e.letter);
         const pct = total ? Math.round((count / total) * 100) : 0;
         return `
           <li class="vote-bar${count && count === top ? " is-top" : ""}" data-vote-bar="${e.letter}">
@@ -864,7 +864,7 @@
       <div class="vote-summary">
         <div class="vote-summary__head">
           <span class="vote-summary__label">투표 현황</span>
-          <span class="muted-sm">${total ? `전체 ${total}표` : "아직 투표가 없습니다."}</span>
+          <span class="muted-sm">${total ? `비교 이미지 ${v.comparisons.length}개 합계 · 전체 ${total}표` : "아직 투표가 없습니다."}</span>
         </div>
         <ul class="vote-bars">${rows}</ul>
       </div>`;
@@ -872,31 +872,12 @@
 
   // ---------- 실험안 카드 ----------
   // 실험안 하나의 전체 내용. 실험안 작성 페이지(편집), 보기 전용 상세, Vn-Final 에 함께 쓴다.
-  function experimentCard(v, e, view) {
+  function experimentCard(v, e) {
     const isFinalCopy = e.letter === FINAL;
     const editing = isEditing(e);
     const editable = canEditCard(e);
     const isPicked = !isFinalCopy && v.finalLetter === e.letter;
     const id = `V${v.no}-${e.letter}`;
-    const thumbs = e.images
-      .map(
-        (img, i) => `
-        <figure class="thumb">
-          <button type="button" class="thumb__view" data-action="view-img" data-exp="${e.letter}" data-index="${i}" aria-label="${esc(img.name)} 크게 보기">
-            <img src="${esc(img.url)}" alt="${esc(img.name)}" />
-          </button>
-          ${editable ? `<button type="button" class="thumb__remove" data-action="remove-img" data-exp="${e.letter}" data-index="${i}" aria-label="이미지 삭제">×</button>` : ""}
-        </figure>`
-      )
-      .join("");
-    const addTile =
-      editable && e.images.length < MAX_IMAGES
-        ? `<label class="thumb thumb--add">
-             <input type="file" accept=".png,.jpg,.jpeg,image/png,image/jpeg" multiple hidden data-action="add-img" data-exp="${e.letter}" />
-             <span class="thumb__plus">+</span><span>이미지 추가</span>
-           </label>`
-        : "";
-    const imgError = ctx.imgError && ctx.imgError.letter === e.letter ? ctx.imgError.message : "";
 
     const badges = [];
     if (isFinalCopy) {
@@ -937,59 +918,177 @@
         ${field({ label: "개선 목적", key: "purpose", value: e.purpose, exp: e.letter, rows: 2, max: EXP_PURPOSE_MAX, editable })}
         ${field({ label: "프롬프트 형식", key: "format", value: e.format, exp: e.letter, rows: 5, editable })}
         ${field({ label: "프롬프트 예시", key: "example", value: e.example, exp: e.letter, rows: 5, editable })}
-        <div class="vfield">
-          <span class="vfield__label">생성 이미지<span class="counter">${e.images.length}/${MAX_IMAGES}</span></span>
-          ${thumbs || addTile ? `<div class="img-grid">${thumbs}${addTile}</div>` : `<p class="muted-sm">등록된 이미지가 없습니다.</p>`}
-          <p class="field__error">${esc(imgError)}</p>
-          ${editable ? `<p class="muted-sm">png, jpg, jpeg · 최대 ${MAX_IMAGES}장</p>` : ""}
-        </div>
-        ${!isFinalCopy && view === "testing" ? voteSection(e) : ""}
         ${footer}
       </article>`;
   }
 
-  // 전체보기 갤러리 카드: 이미지를 가장 크게, 그 아래 제목·개선 목적. 의견수렴중에서는 투표도 나온다.
-  // 카드를 누르면 그 실험안의 전체 내용이 열린다. '최종 선택' 모드에서는 카드를 누르면 최종안으로 고른다.
-  function galleryCard(v, e, view) {
+  // 전체보기의 실험안 목록 한 줄: 이름(Vn-A), 제목, 개선 목적. 누르면 그 실험안의 전체 내용이 열린다.
+  // '최종 선택' 모드에서는 줄을 누르면 최종안으로 고른다. flag: 후보 확정을 막는 이유(임시 저장)를 강조한다.
+  function expRow(v, e, view, flag) {
     const id = `V${v.no}-${e.letter}`;
     const picking = view === "testing" && ctx.picking;
     const chosen = picking && ctx.picking.letter === e.letter;
     const isPicked = v.finalLetter === e.letter;
-    const count = e.images.length;
-    const hi = Math.min(ctx.hero[e.letter] || 0, Math.max(count - 1, 0));
-    const hero = e.images[hi];
-    const strip =
-      count > 1
-        ? `<div class="gcard__strip" data-no-open>${e.images
-            .map(
-              (img, i) =>
-                `<button type="button" class="gcard__pick${i === hi ? " is-active" : ""}" data-action="hero-img" data-exp="${e.letter}" data-index="${i}" aria-label="이미지 ${i + 1} 보기"><img src="${esc(img.url)}" alt="" /></button>`
-            )
-            .join("")}</div>`
-        : "";
-    const cls = ["gcard", isPicked ? "is-final" : "", picking ? "is-pickable" : "", chosen ? "is-chosen" : ""].filter(Boolean).join(" ");
+    const isTemp = e.saved === "temp";
+    const cls = ["exp-row", isPicked ? "is-final" : "", chosen ? "is-chosen" : "", flag && isTemp ? "is-blocked" : ""].filter(Boolean).join(" ");
     const label = picking ? `${id}을(를) 최종안으로 선택` : `${id} 전체 내용 보기`;
+    return `
+      <li>
+        <button type="button" class="${cls}" data-exp-row="${e.letter}" data-action="open-exp" data-exp="${e.letter}" aria-label="${label}" ${picking ? `aria-pressed="${!!chosen}"` : ""}>
+          ${picking ? `<span class="exp-row__check" aria-hidden="true">${chosen ? "✓" : ""}</span>` : ""}
+          <span class="exp__id">${id}</span>
+          <span class="exp-row__text">
+            <span class="exp-row__title">${e.title ? esc(e.title) : `<span class="exp-row__empty">제목 없음</span>`}</span>
+            <span class="exp-row__purpose">${e.purpose ? esc(e.purpose) : `<span class="exp-row__empty">개선 목적이 없습니다.</span>`}</span>
+          </span>
+          <span class="exp-row__tags">
+            ${isPicked ? `<span class="badge-final">★ 최종 선택</span>` : ""}
+            ${isTemp ? `<span class="badge-temp">임시 저장</span>` : ""}
+          </span>
+          <span class="exp-row__more">${picking ? (chosen ? "최종안으로 선택됨" : "눌러서 선택") : "전체 내용 보기 ›"}</span>
+        </button>
+      </li>`;
+  }
+
+  // ---------- 비교 이미지 ----------
+  // '실험안 후보 확정'(의견수렴중으로 넘어가기)을 막는 이유들. 비어 있으면 넘어갈 수 있다.
+  function blockers(v) {
+    const list = [];
+    const temps = v.experiments.filter((e) => e.saved === "temp").map((e) => `V${v.no}-${e.letter}`);
+    if (!v.experiments.length) list.push("실험안이 없습니다. '+ 실험안 추가'로 실험안을 먼저 만들어 주세요.");
+    if (temps.length) list.push(`임시 저장 상태인 실험안이 있습니다 (${temps.join(", ")}). 저장해 주세요.`);
+    if (!v.comparisons.length) list.push("비교 이미지가 없습니다. '+ 비교 이미지 추가'로 비교 이미지를 하나 이상 만들어 주세요.");
+    v.comparisons.forEach((c, i) => {
+      const missing = v.experiments.filter((e) => !c.images[e.letter]).map((e) => `V${v.no}-${e.letter}`);
+      if (missing.length) list.push(`비교 이미지 ${i + 1}에 이미지가 비어 있는 칸이 있습니다 (${missing.join(", ")}).`);
+    });
+    return list;
+  }
+
+  // 비교 이미지 하나: 캐릭터, 생성 프롬프트, 실험안별 이미지 칸(실험안마다 1장).
+  // 실험안 작성 단계에서는 입력·올리기(입력 즉시 반영), 의견수렴중에서는 이미지별 투표와 의견란이 나온다.
+  function comparisonCard(v, c, index, view, flag) {
+    const editable = can.editDraft();
+    const voting = view === "testing";
+    const canVote = can.vote();
+    const no = index + 1;
+    const ro = editable ? "" : "readonly";
+
+    const slots = v.experiments
+      .map((e) => {
+        const id = `V${v.no}-${e.letter}`;
+        const img = c.images[e.letter];
+        const count = c.votes.filter((x) => x.letter === e.letter).length;
+        const mine = !!ctx.user && c.votes.some((x) => x.letter === e.letter && x.userId === ctx.user.id);
+        const error = ctx.cmpError && ctx.cmpError.id === c.id && ctx.cmpError.letter === e.letter ? ctx.cmpError.message : "";
+        let media;
+        if (img)
+          media =
+            `<button type="button" class="cmp-slot__view" data-action="view-img" data-cmp="${c.id}" data-exp="${e.letter}" aria-label="${id} 이미지 크게 보기"><img src="${esc(img.url)}" alt="${esc(img.name)}" /></button>` +
+            (editable
+              ? `<button type="button" class="cmp-slot__remove" data-action="remove-cmp-img" data-cmp="${c.id}" data-exp="${e.letter}" aria-label="${id} 이미지 삭제" title="이미지 삭제">×</button>`
+              : "");
+        else if (editable)
+          media = `<label class="cmp-slot__add">
+               <input type="file" accept=".png,.jpg,.jpeg,image/png,image/jpeg" hidden data-action="add-cmp-img" data-cmp="${c.id}" data-exp="${e.letter}" />
+               <span class="cmp-slot__plus">+</span><span>이미지 올리기</span>
+             </label>`;
+        else media = `<span class="cmp-slot__none">이미지 없음</span>`;
+
+        let vote = "";
+        if (voting) {
+          const control = canVote
+            ? `<button type="button" class="btn ${mine ? "btn--primary" : "btn--outline"} btn--xs" data-action="toggle-vote" data-cmp="${c.id}" data-exp="${e.letter}" aria-pressed="${mine}">${mine ? "✓ 투표함" : "투표"}</button>`
+            : mine
+              ? `<span class="vote__mine">투표함</span>`
+              : "";
+          vote = `<div class="cmp-slot__vote"><span class="cmp-slot__count"><b>${count}</b>표</span>${control}</div>`;
+        }
+        const cls = ["cmp-slot", flag && !img ? "is-blocked" : "", voting && mine ? "is-voted" : ""].filter(Boolean).join(" ");
+        return `
+          <li class="${cls}" data-slot="${e.letter}">
+            <div class="cmp-slot__head"><span class="exp__id">${id}</span><span class="cmp-slot__title">${esc(e.title)}</span></div>
+            <div class="cmp-slot__media">${media}</div>
+            ${error ? `<p class="field__error">${esc(error)}</p>` : ""}
+            ${vote}
+          </li>`;
+      })
+      .join("");
+
+    // 의견: 비교 이미지마다 한 사람이 하나. 필수가 아니다
+    let opinions = "";
+    if (voting) {
+      const mine = ctx.user && c.opinions.find((x) => x.userId === ctx.user.id);
+      const text = ctx.opinionDraft[c.id] ?? (mine ? mine.text : "");
+      const list = c.opinions
+        .map((x) => {
+          const isMine = !!ctx.user && x.userId === ctx.user.id;
+          return `<li class="vote-item${isMine ? " is-mine" : ""}">
+            <div class="vote-item__meta"><b>${esc(x.name)}</b>${isMine ? `<span class="vote-item__me">나</span>` : ""}<span>${x.at}</span></div>
+            <p>${esc(x.text)}</p></li>`;
+        })
+        .join("");
+      const composer = canVote
+        ? `<textarea class="input textarea" rows="2" maxlength="${OPINION_MAX}" data-opinion data-cmp="${c.id}" aria-label="비교 이미지 ${no} 의견"
+             placeholder="이 비교 이미지에 대한 의견을 적어 주세요. (선택, ${OPINION_MAX}자 이내)">${esc(text)}</textarea>
+           <div class="cmp-opinions__actions">
+             ${mine ? `<button type="button" class="btn btn--outline btn--xs" data-action="delete-opinion" data-cmp="${c.id}">내 의견 삭제</button>` : ""}
+             <button type="button" class="btn btn--soft btn--xs" data-action="save-opinion" data-cmp="${c.id}">${mine ? "의견 수정" : "의견 등록"}</button>
+           </div>`
+        : "";
+      if (composer || list)
+        opinions = `
+          <div class="cmp-opinions">
+            <span class="cmp-opinions__label">의견 <span class="counter">${c.opinions.length}</span>${canVote ? `<span class="cmp-opinions__opt">선택</span>` : ""}</span>
+            ${composer}
+            ${list ? `<ul class="vote__list">${list}</ul>` : ""}
+          </div>`;
+    }
 
     return `
-      <article class="${cls}" data-exp-card="${e.letter}" data-action="open-exp" data-exp="${e.letter}" tabindex="0" aria-label="${label}" ${picking ? `aria-pressed="${!!chosen}"` : ""}>
-        <div class="gcard__hero">
-          ${hero ? `<img src="${esc(hero.url)}" alt="${esc(hero.name)}" />` : `<span class="gcard__noimg">등록된 이미지가 없습니다</span>`}
-          <div class="gcard__tags">
-            <span class="exp__id">${id}</span>
-            ${isPicked ? `<span class="badge-final">★ 최종 선택</span>` : ""}
-            ${e.saved === "temp" ? `<span class="badge-temp">임시 저장</span>` : ""}
-          </div>
-          ${picking ? `<span class="gcard__check" aria-hidden="true">${chosen ? "✓" : ""}</span>` : ""}
-          ${count > 1 ? `<span class="gcard__count">${hi + 1} / ${count}</span>` : ""}
+      <article class="cmp" data-cmp-card="${c.id}">
+        <header class="cmp__head">
+          <h3 class="cmp__no">비교 이미지 ${no}</h3>
+          ${editable ? `<button type="button" class="btn btn--danger-outline btn--xs" data-action="delete-cmp" data-cmp="${c.id}">${TRASH}비교 이미지 ${no} 삭제</button>` : ""}
+        </header>
+        <label class="vfield">
+          <span class="vfield__label">캐릭터${editable ? `<span class="counter">${c.character.length}/${CHARACTER_MAX}</span>` : ""}</span>
+          <input class="input" type="text" data-cfield="character" data-cmp="${c.id}" maxlength="${CHARACTER_MAX}" value="${esc(c.character)}" ${ro}
+            ${editable ? `placeholder="이미지에 쓴 캐릭터를 적어 주세요."` : ""} />
+        </label>
+        <label class="vfield">
+          <span class="vfield__label">생성 프롬프트</span>
+          <textarea class="input textarea" rows="3" data-cfield="prompt" data-cmp="${c.id}" ${ro}
+            ${editable ? `placeholder="모든 실험안에 똑같이 넣은 생성 프롬프트를 적어 주세요."` : ""}>${esc(c.prompt)}</textarea>
+        </label>
+        <div class="vfield">
+          <span class="vfield__label">실험안별 이미지${editable ? `<span class="muted-sm cmp__hint">실험안마다 1장 · png, jpg, jpeg</span>` : ""}</span>
+          ${slots ? `<ul class="cmp-slots">${slots}</ul>` : `<p class="muted-sm">실험안을 추가하면 실험안별 이미지 칸이 생깁니다.</p>`}
         </div>
-        ${strip}
-        <div class="gcard__body">
-          <h3 class="gcard__title">${e.title ? esc(e.title) : `<span class="gcard__empty">제목 없음</span>`}</h3>
-          <p class="gcard__purpose">${e.purpose ? esc(e.purpose) : `<span class="gcard__empty">개선 목적이 없습니다.</span>`}</p>
-          <span class="gcard__more">${picking ? (chosen ? "최종안으로 선택됨" : "눌러서 최종안으로 선택") : "전체 내용 보기 ›"}</span>
-        </div>
-        ${view === "testing" ? voteSection(e, true) : ""}
+        ${opinions}
       </article>`;
+  }
+
+  // 전체보기에서 실험안 목록 아래에 나오는 '비교 이미지' 영역
+  function comparisonSection(v, view, flag) {
+    const editable = can.editDraft();
+    const n = v.comparisons.length;
+    const guide =
+      "같은 캐릭터와 같은 생성 프롬프트에 실험안의 변수만 다르게 적용해 만든 이미지를 실험안별로 비교합니다." +
+      (view === "testing" && can.vote() ? " 비교 이미지마다 좋다고 생각하는 실험안 이미지에 투표해 주세요. 여러 이미지에 투표할 수 있고, 의견은 적지 않아도 됩니다." : "");
+    const empty = editable ? "아직 비교 이미지가 없습니다. '+ 비교 이미지 추가'로 만들어 주세요." : "비교 이미지가 없습니다.";
+    return `
+      <section class="cmp-section">
+        <div class="exp-section__head">
+          <div class="exp-section__title"><h2>비교 이미지 <span class="counter">${n}</span></h2></div>
+          <div class="exp-section__actions">
+            ${editable ? `<button type="button" class="btn btn--outline btn--sm" data-action="add-cmp">+ 비교 이미지 추가</button>` : ""}
+          </div>
+        </div>
+        <p class="cmp-guide">${guide}</p>
+        ${n ? `<div class="cmp-list">${v.comparisons.map((c, i) => comparisonCard(v, c, i, view, flag)).join("")}</div>` : `<div class="empty-state${flag ? " is-blocked" : ""}">${empty}</div>`}
+        ${editable && n ? `<button type="button" class="cmp-add" data-action="add-cmp">+ 비교 이미지 추가</button>` : ""}
+      </section>`;
   }
 
   // ---------- 그리기 ----------
@@ -1019,9 +1118,9 @@
       .join("");
     const addVersionOption = ctx.canEdit ? `<option value="${NEW}">＋ 새 버전 추가</option>` : "";
 
-    // 보는 단계별 실험안
-    //   실험 설계               없음 (실험안 작성 전 단계)
-    //   실험안 작성·의견수렴중  전체보기(갤러리 카드) ↔ 카드를 눌러 들어간 실험안 하나
+    // 보는 단계별 화면
+    //   실험 설계               실험안 없음 (실험안 작성 전 단계)
+    //   실험안 작성·의견수렴중  전체보기(실험안 목록 + 비교 이미지) ↔ 목록에서 눌러 들어간 실험안 하나
     //   실험완료·최종           Vn-Final 하나만
     const inDesign = view === "design";
     const finalOnly = view === "done" || view === "final";
@@ -1029,8 +1128,12 @@
     const cards = inDesign ? [] : finalOnly ? [v.final].filter(Boolean) : v.experiments;
     const filter = !finalOnly && !editing && cards.some((e) => e.letter === tabState().exp) ? tabState().exp : null;
     const shown = editing ? [ctx.editor.data] : filter ? cards.filter((e) => e.letter === filter) : cards;
-    const gallery = !finalOnly && !editing && !filter;
+    const overview = !inDesign && !finalOnly && !editing && !filter;
     const picking = view === "testing" && ctx.picking;
+    // '실험안 후보 확정'을 눌렀는데 넘어갈 수 없을 때: 이유를 모아 보여주고 해당 위치를 강조한다. 고치면 바로 사라진다
+    const reasons = ctx.checked && can.editDraft() ? blockers(v) : [];
+    if (!reasons.length) ctx.checked = false;
+    const flag = overview && reasons.length > 0;
 
     const headAction = ctx.canEdit
       ? `<div class="version-actions">
@@ -1041,11 +1144,11 @@
 
     // 전체보기 오른쪽 버튼
     let sectionActions = "";
-    if (gallery && can.editDraft())
+    if (overview && can.editDraft())
       sectionActions = `
         <button type="button" class="btn btn--outline btn--sm" data-action="add-exp" ${n >= LETTERS.length ? "disabled" : ""}>+ 실험안 추가</button>
         <button type="button" class="btn btn--primary btn--sm" data-action="confirm-candidates">실험안 후보 확정</button>`;
-    else if (gallery && can.pickFinal())
+    else if (overview && can.pickFinal())
       sectionActions = picking
         ? `<button type="button" class="btn btn--outline btn--sm" data-action="pick-cancel">취소</button>
            <button type="button" class="btn btn--primary btn--sm" data-action="pick-confirm" ${ctx.picking.letter ? "" : "disabled"}>확정</button>`
@@ -1084,15 +1187,28 @@
           </div>
           <div class="exp-section__actions">${sectionActions}</div>
         </div>
-        ${ctx.sectionError ? `<p class="field__error section-error">${esc(ctx.sectionError)}</p>` : ""}
-        ${picking && gallery ? `<p class="pick-guide">최종안으로 확정할 실험안 카드를 누른 뒤 '확정'을 눌러 주세요.</p>` : ""}
+        ${
+          flag
+            ? `<div class="block-box" role="alert">
+                 <p class="block-box__title">아직 '의견수렴중'으로 넘어갈 수 없습니다. 아래 내용을 채운 뒤 다시 확정해 주세요.</p>
+                 <ul>${reasons.map((r) => `<li>${esc(r)}</li>`).join("")}</ul>
+               </div>`
+            : ""
+        }
+        ${picking && overview ? `<p class="pick-guide">최종안으로 확정할 실험안을 목록에서 누른 뒤 '확정'을 눌러 주세요.</p>` : ""}
         ${view === "testing" ? voteSummary(v) : ""}
-        ${shown.length === 0 ? `<div class="empty-state">${emptyText}</div>` : ""}
-        <div class="${gallery ? "exp-gallery" : "exp-list"}">${shown.map((e) => (gallery ? galleryCard(v, e, view) : experimentCard(v, e, view))).join("")}</div>
-      </section>`;
+        ${shown.length === 0 ? `<div class="empty-state${flag ? " is-blocked" : ""}">${emptyText}</div>` : ""}
+        ${
+          !shown.length
+            ? ""
+            : overview
+              ? `<ul class="exp-rows">${shown.map((e) => expRow(v, e, view, flag)).join("")}</ul>`
+              : `<div class="exp-list">${shown.map((e) => experimentCard(v, e)).join("")}</div>`
+        }
+      </section>
+      ${overview ? comparisonSection(v, view, flag) : ""}`;
 
-    ctx.imgError = null;
-    ctx.sectionError = null;
+    ctx.cmpError = null;
     ctx.container.querySelectorAll("textarea").forEach(autoGrow);
   }
 
@@ -1143,6 +1259,7 @@
       confirmedAt: null,
       finalLetter: null,
       final: null,
+      comparisons: [],
       ...fields,
     });
     selectVersion(null);
@@ -1152,7 +1269,7 @@
   // 버전 드롭다운 맨 위 "새 버전 추가"
   function newVersion() {
     if (!ctx.canEdit) return render();
-    addVersion({ designs: [], mainDesign: null, experiments: [] });
+    addVersion({ designs: [], mainDesign: null, experiments: [], comparisons: [] });
   }
 
   // ---------- 단계 이동 ----------
@@ -1186,7 +1303,7 @@
       dirty: false,
       error: "",
       note: "",
-      data: { letter: next, title: "", purpose: "", format: "", example: "", images: [], votes: [], saved: null },
+      data: { letter: next, title: "", purpose: "", format: "", example: "", saved: null },
     };
     render();
     ctx.container.querySelector(".exp-section").scrollIntoView({ block: "start" });
@@ -1227,24 +1344,28 @@
     if (mode === "temp") toast("임시 저장되었습니다.");
   }
 
-  // "실험안 후보 확정": 의견수렴중으로 넘어가고, 실험 설계·실험안 작성은 보기 전용이 된다
+  // "실험안 후보 확정": 의견수렴중으로 넘어가고, 실험 설계·실험안·비교 이미지는 보기 전용이 된다.
+  // 넘어갈 수 없으면(blockers) 이유를 보여주고 해당 위치를 강조한다.
   function confirmCandidates(v) {
     if (!can.editDraft()) return;
-    const temps = v.experiments.filter((e) => e.saved === "temp").map((e) => `V${v.no}-${e.letter}`);
-    if (!v.experiments.length) ctx.sectionError = "실험안이 없습니다. '+ 실험안 추가'로 실험안을 먼저 만들어 주세요.";
-    else if (temps.length) ctx.sectionError = `임시 저장 상태인 실험안이 있습니다 (${temps.join(", ")}). 저장한 뒤 확정해 주세요.`;
-    if (ctx.sectionError) return render();
+    if (blockers(v).length) {
+      ctx.checked = true;
+      render();
+      ctx.container.querySelector(".block-box").scrollIntoView({ block: "nearest" });
+      return;
+    }
     confirmBox(
-      `실험안 후보 ${v.experiments.length}개를 확정할까요?\n확정하면 '의견수렴중' 단계로 넘어가고, 실험 설계와 실험안은 더 이상 추가·수정할 수 없습니다.`,
+      `실험안 후보 ${v.experiments.length}개와 비교 이미지 ${v.comparisons.length}개를 확정할까요?\n확정하면 '의견수렴중' 단계로 넘어가고, 실험 설계와 실험안, 비교 이미지는 더 이상 추가·수정할 수 없습니다.`,
       () => {
         advance(v, "testing");
         render();
+        window.scrollTo(0, 0);
       },
       { okLabel: "후보 확정" }
     );
   }
 
-  // 의견수렴중 '최종 선택' → 카드 고르기 → '확정': 의견수렴을 마감하고 최종안의 사본(Vn-Final)을 실험완료 단계로 넘긴다
+  // 의견수렴중 '최종 선택' → 목록에서 고르기 → '확정': 의견수렴을 마감하고 최종안의 사본(Vn-Final)을 실험완료 단계로 넘긴다
   function confirmPick(v) {
     const picked = ctx.picking && v.experiments.find((e) => e.letter === ctx.picking.letter);
     if (!can.pickFinal() || !picked) return;
@@ -1272,7 +1393,10 @@
       BACK_MESSAGES[from],
       () => {
         if (from === "testing") {
-          v.experiments.forEach((e) => (e.votes = []));
+          v.comparisons.forEach((c) => {
+            c.votes = [];
+            c.opinions = [];
+          });
           advance(v, "draft");
         } else if (from === "done") {
           v.final = null;
@@ -1313,10 +1437,16 @@
   function versionDeleteScope(v) {
     const { versions } = tabState();
     const ids = v.experiments.map((e) => `V${v.no}-${e.letter}`);
-    const votes = v.experiments.reduce((sum, e) => sum + e.votes.length, 0);
-    const parts = [`실험 설계안 ${v.designs.length}개`, ids.length ? `실험안 ${ids.length}개 (${ids.join(", ")})` : "실험안 0개"];
+    const votes = allVotes(v).length;
+    const opinions = v.comparisons.reduce((sum, c) => sum + c.opinions.length, 0);
+    const parts = [
+      `실험 설계안 ${v.designs.length}개`,
+      ids.length ? `실험안 ${ids.length}개 (${ids.join(", ")})` : "실험안 0개",
+      `비교 이미지 ${v.comparisons.length}개`,
+    ];
     if (v.final) parts.push(`V${v.no}-Final`);
     if (votes) parts.push(`투표 ${votes}건`);
+    if (opinions) parts.push(`의견 ${opinions}건`);
     const scope = [`<b>V${v.no} 버전 전체</b>가 삭제됩니다.`, `함께 삭제되는 것: ${esc(parts.join(", "))}`];
     const next = versions[versions.indexOf(v) + 1];
     if (next) scope.push(`뒤 버전 번호가 하나씩 앞당겨집니다. (V${next.no} → V${v.no})`);
@@ -1329,6 +1459,8 @@
       `<b>실험안 V${v.no}-${exp.letter} 하나만</b> 삭제됩니다.`,
       `V${v.no} 버전${rest ? `과 다른 실험안 ${rest}개` : ""}는 그대로 남습니다.`,
     ];
+    const images = v.comparisons.filter((c) => c.images[exp.letter]).length;
+    if (images) scope.push(`비교 이미지에 올린 V${v.no}-${exp.letter}의 이미지 ${images}장도 함께 삭제됩니다.`);
     const next = v.experiments[v.experiments.findIndex((x) => x.letter === exp.letter) + 1];
     if (next) scope.push(`뒤 실험안 이름이 하나씩 앞당겨집니다. (V${v.no}-${next.letter} → V${v.no}-${exp.letter})`);
     return scope;
@@ -1357,12 +1489,51 @@
     window.scrollTo(0, 0);
   }
 
-  // 실험안을 지우고 남은 실험안을 A 부터 다시 매긴다 (실험안 작성 단계에서만 지울 수 있다)
+  // 실험안을 지우고 남은 실험안을 A 부터 다시 매긴다 (실험안 작성 단계에서만 지울 수 있다).
+  // 비교 이미지에 올린 그 실험안의 이미지도 지우고, 남은 이미지는 새 글자에 맞춰 옮긴다.
   function deleteExperiment(v, letter) {
-    v.experiments = v.experiments.filter((x) => x.letter !== letter);
-    v.experiments.forEach((x, i) => (x.letter = LETTERS[i]));
+    const kept = v.experiments.filter((x) => x.letter !== letter);
+    const rename = Object.fromEntries(kept.map((x, i) => [x.letter, LETTERS[i]]));
+    v.comparisons.forEach((c) => {
+      c.images = Object.fromEntries(
+        Object.entries(c.images)
+          .filter(([l]) => rename[l])
+          .map(([l, img]) => [rename[l], img])
+      );
+      c.votes = c.votes.filter((x) => rename[x.letter]).map((x) => ({ ...x, letter: rename[x.letter] }));
+    });
+    kept.forEach((x, i) => (x.letter = LETTERS[i]));
+    v.experiments = kept;
     tabState().exp = null;
     resetView();
+    touch();
+    render();
+  }
+
+  // ---------- 비교 이미지 동작 ----------
+  const findCmp = (id) => currentVersion().comparisons.find((c) => c.id === id);
+
+  // '+ 비교 이미지 추가': 맨 뒤에 빈 비교 이미지를 만든다 (번호는 순서대로 자동)
+  function addComparison(v) {
+    if (!can.editDraft()) return;
+    const c = { id: newCmpId(), character: "", prompt: "", images: {}, votes: [], opinions: [] };
+    v.comparisons.push(c);
+    touch();
+    render();
+    const card = ctx.container.querySelector(`[data-cmp-card="${c.id}"]`);
+    card.scrollIntoView({ block: "center" });
+    card.querySelector('[data-cfield="character"]').focus({ preventScroll: true });
+  }
+
+  // 실험안별 이미지 올리기: 칸마다 1장, png · jpg · jpeg 만
+  function addCmpImage(id, letter, file) {
+    const c = findCmp(id);
+    if (!can.editDraft() || !c || !file) return;
+    if (!IMAGE_EXT_RE.test(file.name) || !IMAGE_TYPES.includes(file.type)) {
+      ctx.cmpError = { id, letter, message: "png, jpg, jpeg 파일만 올릴 수 있습니다." };
+      return render();
+    }
+    c.images[letter] = { name: file.name, url: URL.createObjectURL(file) };
     touch();
     render();
   }
@@ -1371,9 +1542,21 @@
   function bind(container) {
     container.addEventListener("input", (e) => {
       const el = e.target;
-      if (el.hasAttribute("data-vote-reason")) {
-        if (ctx.voteDraft) ctx.voteDraft.text = el.value;
+      // 의견수렴중: 비교 이미지별 의견 (등록을 눌러야 반영된다)
+      if (el.hasAttribute("data-opinion")) {
+        ctx.opinionDraft[el.dataset.cmp] = el.value;
         return autoGrow(el);
+      }
+      // 비교 이미지의 캐릭터·생성 프롬프트: 입력 즉시 반영한다
+      if (el.dataset.cfield) {
+        const c = findCmp(el.dataset.cmp);
+        if (!can.editDraft() || !c) return;
+        c[el.dataset.cfield] = el.value;
+        touch();
+        const cCounter = el.closest(".vfield").querySelector(".counter");
+        if (cCounter) cCounter.textContent = `${el.value.length}/${el.maxLength}`;
+        if (el.tagName === "TEXTAREA") autoGrow(el);
+        return;
       }
       // 실험 설계안 본문(서식 편집기)
       if (el.hasAttribute("data-rte")) {
@@ -1425,21 +1608,14 @@
       if (e.target.closest("[data-rte]")) document.execCommand("defaultParagraphSeparator", false, "p");
     });
 
-    // 갤러리 카드는 Enter·Space 로도 열 수 있다
-    container.addEventListener("keydown", (e) => {
-      if ((e.key !== "Enter" && e.key !== " ") || !e.target.matches('[data-action="open-exp"]')) return;
-      e.preventDefault();
-      e.target.click();
-    });
-
     container.addEventListener("change", (e) => {
       const el = e.target;
       if (el.dataset.action === "select-version") {
         const value = el.value;
         render(); // 드롭다운 표시를 일단 되돌린다 (경고 창에서 취소할 수 있으므로)
         guardLeave(() => (value === NEW ? newVersion() : selectVersion(Number(value))));
-      } else if (el.dataset.action === "add-img") {
-        addImages(el.dataset.exp, [...el.files]);
+      } else if (el.dataset.action === "add-cmp-img") {
+        addCmpImage(el.dataset.cmp, el.dataset.exp, el.files[0]);
       } else if (el.dataset.action === "add-design-file") {
         const f = el.files[0];
         if (!f || !can.editDesign()) return;
@@ -1466,8 +1642,6 @@
     container.addEventListener("click", (e) => {
       const el = e.target.closest("[data-action]");
       if (!el || el.tagName === "SELECT" || el.tagName === "INPUT") return;
-      // 갤러리 카드 안의 투표 영역·이미지 고르기는 카드 열기로 치지 않는다
-      if (el.dataset.action === "open-exp" && e.target.closest("[data-no-open]")) return;
       const v = currentVersion();
       const letter = el.dataset.exp;
 
@@ -1486,12 +1660,12 @@
           });
           break;
         case "copy-version":
-          // 최종본(Vn-Final) 하나만 새 버전의 A안으로 복제한다. 이전 버전의 실험안 A~J 와 투표는 넘기지 않는다.
+          // 최종본(Vn-Final) 하나만 새 버전의 A안으로 복제한다. 이전 버전의 실험안 A~J, 비교 이미지, 투표는 넘기지 않는다.
           // 실험 설계안은 그대로 복제하고, 새 버전은 실험안 작성 단계에서 시작한다.
           if (!ctx.canEdit || v.status !== "final" || !v.final) return;
           {
             const { source, ...first } = copyExp(v.final, LETTERS[0]);
-            addVersion({ status: "draft", designs: copyDesigns(v.designs), mainDesign: v.mainDesign, experiments: [first] });
+            addVersion({ status: "draft", designs: copyDesigns(v.designs), mainDesign: v.mainDesign, experiments: [first], comparisons: [] });
           }
           break;
         case "go-back":
@@ -1586,7 +1760,7 @@
           const exp = v.experiments.find((x) => x.letter === letter);
           if (!exp) return;
           if (ctx.picking && can.pickFinal()) {
-            ctx.picking.letter = letter; // '최종 선택' 모드: 카드를 눌러 최종안을 고른다
+            ctx.picking.letter = letter; // '최종 선택' 모드: 목록에서 눌러 최종안을 고른다
             return render();
           }
           if (can.editDraft()) return openEditor(exp);
@@ -1601,10 +1775,6 @@
             tabState().exp = null;
             render();
           });
-          break;
-        case "hero-img":
-          ctx.hero[letter] = Number(el.dataset.index);
-          render();
           break;
         case "add-exp":
           addExperiment();
@@ -1629,65 +1799,88 @@
           });
           break;
         }
-        case "remove-img": {
-          const exp = findExp(letter);
-          if (!canEditCard(exp)) return;
-          exp.images.splice(Number(el.dataset.index), 1);
-          markChanged(exp);
+        // ----- 비교 이미지 -----
+        case "add-cmp":
+          addComparison(v);
+          break;
+        case "delete-cmp": {
+          const c = findCmp(el.dataset.cmp);
+          if (!can.editDraft() || !c) return;
+          confirmBox(
+            `비교 이미지 ${v.comparisons.indexOf(c) + 1}을(를) 삭제할까요?\n적은 내용과 올린 이미지가 함께 지워지고, 뒤 비교 이미지의 번호가 하나씩 앞당겨집니다.`,
+            () => {
+              v.comparisons = v.comparisons.filter((x) => x !== c);
+              touch();
+              render();
+            },
+            { okLabel: "삭제", danger: true }
+          );
+          break;
+        }
+        case "remove-cmp-img": {
+          const c = findCmp(el.dataset.cmp);
+          if (!can.editDraft() || !c) return;
+          delete c.images[letter];
+          touch();
           render();
           break;
         }
         case "view-img": {
-          const img = findExp(letter).images[Number(el.dataset.index)];
+          const c = findCmp(el.dataset.cmp);
+          const img = c && c.images[letter];
+          if (!img) return;
           document.getElementById("image-modal-img").src = img.url;
           document.getElementById("image-modal-img").alt = img.name;
-          document.getElementById("image-modal-name").textContent = img.name;
+          document.getElementById("image-modal-name").textContent = `비교 이미지 ${v.comparisons.indexOf(c) + 1} · V${v.no}-${letter}`;
           ctx.openModal(document.getElementById("image-modal"));
           break;
         }
 
-        // ----- 의견수렴중: 투표, 최종 선택 -----
-        case "vote-open":
-          if (!can.vote()) return;
-          ctx.voteDraft = { letter, text: "", error: "" };
-          render();
-          ctx.container.querySelector("[data-vote-reason]").focus();
-          break;
-        case "vote-cancel":
-          ctx.voteDraft = null;
-          render();
-          break;
-        case "vote-submit": {
-          if (!can.vote() || !ctx.voteDraft) return;
-          const reason = ctx.voteDraft.text.trim();
-          if (!reason) {
-            ctx.voteDraft.error = "투표 이유를 적어 주세요.";
-            render();
-            ctx.container.querySelector("[data-vote-reason]").focus();
-            return;
-          }
-          findExp(letter).votes.push({ userId: ctx.user.id, name: ctx.user.name, reason, at: today() });
-          ctx.voteDraft = null;
+        // ----- 의견수렴중: 투표, 의견, 최종 선택 -----
+        // 투표: 비교 이미지 안의 실험안 이미지마다 누르면 투표, 다시 누르면 취소 (여러 이미지에 투표 가능)
+        case "toggle-vote": {
+          const c = findCmp(el.dataset.cmp);
+          if (!can.vote() || !c || !c.images[letter]) return;
+          const mine = c.votes.find((x) => x.letter === letter && x.userId === ctx.user.id);
+          if (mine) c.votes = c.votes.filter((x) => x !== mine);
+          else c.votes.push({ letter, userId: ctx.user.id, name: ctx.user.name, at: today() });
           render();
           break;
         }
-        case "unvote": {
-          if (!can.vote()) return;
+        // 의견: 비교 이미지마다 한 사람이 하나. 비우고 누르면 등록하지 않는다
+        case "save-opinion": {
+          const c = findCmp(el.dataset.cmp);
+          if (!can.vote() || !c) return;
+          const mine = c.opinions.find((x) => x.userId === ctx.user.id);
+          const text = (ctx.opinionDraft[c.id] ?? (mine ? mine.text : "")).trim();
+          if (!text) {
+            ctx.container.querySelector(`[data-opinion][data-cmp="${c.id}"]`).focus();
+            return toast("의견을 적은 뒤 눌러 주세요.");
+          }
+          if (mine) Object.assign(mine, { text, at: today() });
+          else c.opinions.push({ userId: ctx.user.id, name: ctx.user.name, text, at: today() });
+          delete ctx.opinionDraft[c.id];
+          render();
+          toast(mine ? "의견이 수정되었습니다." : "의견이 등록되었습니다.");
+          break;
+        }
+        case "delete-opinion": {
+          const c = findCmp(el.dataset.cmp);
+          if (!can.vote() || !c) return;
           confirmBox(
-            `V${v.no}-${letter} 투표를 취소할까요? 남긴 의견도 함께 지워집니다.`,
+            "내 의견을 삭제할까요?",
             () => {
-              const exp = findExp(letter);
-              exp.votes = exp.votes.filter((x) => x.userId !== ctx.user.id);
+              c.opinions = c.opinions.filter((x) => x.userId !== ctx.user.id);
+              delete ctx.opinionDraft[c.id];
               render();
             },
-            { okLabel: "투표 취소", danger: true }
+            { okLabel: "삭제", danger: true }
           );
           break;
         }
         case "pick-start":
           if (!can.pickFinal()) return;
           ctx.picking = { letter: null };
-          ctx.voteDraft = null;
           render();
           break;
         case "pick-cancel":
@@ -1714,22 +1907,6 @@
           break;
       }
     });
-  }
-
-  function addImages(letter, files) {
-    const exp = findExp(letter);
-    if (!canEditCard(exp)) return;
-    const valid = files.filter((f) => IMAGE_EXT_RE.test(f.name) && IMAGE_TYPES.includes(f.type));
-    const room = MAX_IMAGES - exp.images.length;
-    const accepted = valid.slice(0, room);
-    const messages = [];
-    if (valid.length < files.length) messages.push("png, jpg, jpeg 파일만 올릴 수 있습니다.");
-    if (valid.length > room) messages.push(`이미지는 최대 ${MAX_IMAGES}장까지입니다. ${valid.length - room}장은 제외했습니다.`);
-
-    accepted.forEach((f) => exp.images.push({ name: f.name, url: URL.createObjectURL(f) }));
-    if (accepted.length) markChanged(exp);
-    ctx.imgError = messages.length ? { letter, message: messages.join(" ") } : null;
-    render();
   }
 
   // hasUnsaved / guardLeave: 메뉴 이동·로그아웃 때 app.js 가 저장 안 된 실험안이 있는지 확인하는 데 쓴다
