@@ -121,6 +121,14 @@
       <!-- Feature / BYK / Gen Prompt 화면: image.js 가 내용을 그린다 (제목은 app.js 가 채운다) -->
       <main class="page" data-page="prompt" hidden>
         <h1 class="page__title" id="page-title"></h1>
+        <!-- 하위 항목 드롭다운 (BYK 에서만 보인다). 항목을 골라야 아래 화면이 나온다 -->
+        <div class="sub-pick" id="sub-pick" hidden>
+          <label class="vpick__label" for="sub-select">항목</label>
+          <div class="select-wrap sub-select">
+            <select class="input select" id="sub-select" aria-label="하위 항목 선택"></select>
+            <svg class="select-wrap__chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+          </div>
+        </div>
         <div id="image-page"></div>
       </main>
     </div>

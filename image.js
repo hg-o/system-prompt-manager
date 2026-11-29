@@ -1,5 +1,6 @@
 // Feature / BYK / Gen Prompt 화면: 영역별 프롬프트 버전과 실험 관리 (프로토타입)
 // 세 영역은 같은 화면을 쓰고 데이터만 따로 가진다. 사이드바와 Home 의 버튼으로 오간다 (코드에서는 영역을 tab 이라 부른다).
+// BYK 는 하위 항목(BYK_SUBS) 10개로 나뉘고, 항목마다 같은 화면을 쓰며 데이터를 따로 가진다 (tab 값: "byk/항목"). 항목 드롭다운은 app.js 가 그린다.
 //
 // 데이터는 메모리에만 있다. 새로고침하면 샘플 데이터로 돌아간다.
 // 실제 구현에서는 아래 state 구조를 API 로 읽고 쓰면 된다 (HANDOFF.md 참고).
@@ -23,9 +24,22 @@
 (function () {
   "use strict";
 
+  // BYK 의 하위 항목. 항목마다 Feature · Gen Prompt 와 같은 화면을 쓰고 데이터를 따로 가진다
+  const BYK_SUBS = [
+    "INPUT_SAFETY_CHECK",
+    "CHARACTER_EXTRACTION",
+    "COVER_ENHANCE",
+    "SNAPSHOT_ENHANCE",
+    "RETRIEVAL_QUERY",
+    "COVER_IMAGE_GEN",
+    "SNAPSHOT_IMAGE_GEN",
+    "SNAPSHOT_CONTINUITY",
+    "IMAGE_VALIDATOR",
+    "IMAGE_SAFETY_CHECK",
+  ];
   const TABS = [
     { key: "feature", label: "Feature" },
-    { key: "byk", label: "BYK" },
+    { key: "byk", label: "BYK", subs: BYK_SUBS }, // 하위 항목이 있는 영역: 드롭다운에서 하나를 골라야 화면이 나온다
     { key: "gen-prompt", label: "Gen Prompt" },
   ];
   const LETTERS = "ABCDEFGHIJ".split(""); // 한 버전당 실험 최대 10개 (A~J)
@@ -545,8 +559,10 @@
   }
 
   // tabKey → { versions, selected: 버전 index | null(최신), view: 보고 있는 단계 | null(진행 단계), exp: 열어 본 실험 letter | null(전체보기) }
+  // 데이터를 따로 가지는 단위: feature, gen-prompt, 그리고 BYK 의 하위 항목마다 하나 (키: "byk/INPUT_SAFETY_CHECK")
+  const AREAS = TABS.flatMap((t) => (t.subs ? t.subs.map((sub) => ({ key: `${t.key}/${sub}`, label: sub })) : [t]));
   const state = Object.fromEntries(
-    TABS.map((t, i) => [t.key, { versions: seed(t.label, 140 + i * 70), selected: null, view: null, exp: null }])
+    AREAS.map((t, i) => [t.key, { versions: seed(t.label, 140 + i * 70), selected: null, view: null, exp: null }])
   );
 
   // ---------- 화면 ----------

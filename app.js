@@ -163,7 +163,8 @@
   }
 
   // ---------- 화면 이동 (해시 라우팅) ----------
-  // #/home, #/feature, #/byk, #/gen-prompt
+  // #/home, #/feature, #/byk, #/byk/하위항목(예: #/byk/COVER_ENHANCE), #/gen-prompt
+  // BYK 처럼 하위 항목이 있는 영역은 드롭다운만 보여주고, 항목을 골라야 화면(폼)이 나온다
   // (예전 주소 #/image/feature 등으로 들어와도 같은 화면을 보여준다)
   const APP_NAME = "Image Prompt Manager";
   const SEP_ICON =
@@ -175,8 +176,9 @@
     if (!currentUser) return;
     shownHash = location.hash;
     const parts = location.hash.replace(/^#\/?/, "").split("/");
-    const key = parts[0] === "image" ? parts[1] : parts[0];
+    const [key, subKey] = parts[0] === "image" ? parts.slice(1) : parts;
     const area = window.ImagePage.TABS.find((t) => t.key === key); // Feature / BYK / Gen Prompt 중 하나, 없으면 Home
+    const sub = (area && area.subs && area.subs.find((s) => s === subKey)) || null; // 고른 하위 항목 (없으면 null)
     const navKey = area ? area.key : "home";
 
     document.querySelectorAll("[data-page]").forEach((p) => (p.hidden = p.dataset.page !== (area ? "prompt" : "home")));
@@ -188,16 +190,46 @@
     });
 
     const crumbs = [APP_NAME, area ? area.label : "Home"];
+    if (sub) crumbs.push(sub);
     $("#breadcrumb").innerHTML = crumbs
-      .map((c, i) => `<span class="${i === 0 ? "breadcrumb__root" : "breadcrumb__current"}">${c}</span>`)
+      .map((c, i) => `<span class="${i === crumbs.length - 1 ? "breadcrumb__current" : "breadcrumb__root"}">${c}</span>`)
       .join(SEP_ICON);
 
     if (area) {
       $("#page-title").textContent = area.label;
-      window.ImagePage.mount($("#image-page"), { tab: area.key, user: currentUser, canEdit: currentUser.role === "Editor", openModal, closeModal });
+      // 하위 항목 드롭다운: 하위 항목이 있는 영역에서만 보인다
+      const hasSubs = !!area.subs;
+      $("#sub-pick").hidden = !hasSubs;
+      if (hasSubs) {
+        subSelect.dataset.area = area.key;
+        subSelect.innerHTML =
+          `<option value="">항목을 선택하세요</option>` +
+          area.subs.map((s) => `<option value="${s}" ${s === sub ? "selected" : ""}>${s}</option>`).join("");
+        subSelect.dataset.current = sub || "";
+      }
+      // 하위 항목을 아직 고르지 않았으면 드롭다운만 보여준다
+      const ready = !hasSubs || !!sub;
+      $("#image-page").hidden = !ready;
+      if (ready)
+        window.ImagePage.mount($("#image-page"), {
+          tab: sub ? `${area.key}/${sub}` : area.key,
+          user: currentUser,
+          canEdit: currentUser.role === "Editor",
+          openModal,
+          closeModal,
+        });
     }
     window.scrollTo(0, 0);
   }
+
+  // 하위 항목 드롭다운: 고르면 주소를 바꾼다 (화면은 hashchange 에서 바뀐다).
+  // 저장 안 된 실험안 경고에서 취소할 수 있으므로 드롭다운 표시는 일단 되돌려 둔다.
+  const subSelect = $("#sub-select");
+  subSelect.addEventListener("change", () => {
+    const value = subSelect.value;
+    subSelect.value = subSelect.dataset.current;
+    location.hash = `#/${subSelect.dataset.area}${value ? `/${value}` : ""}`;
+  });
 
   // 저장하지 않은 실험안이 있는데 다른 메뉴로 가려 하면, 주소를 되돌리고 경고 창을 띄운다.
   // 벗어나겠다고 하면 그때 이동한다.
