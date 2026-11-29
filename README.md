@@ -44,6 +44,8 @@ python build_gas.py
 
 `ID 등록 및 권한 요청`으로 신청하면 `users` 시트에 한 줄이 생깁니다. `activate` 칸이 빈 칸이면 승인 대기, `TRUE`면 승인, `FALSE`면 반려입니다. 관리자가 시트에서 직접 `TRUE`로 바꾸면 로그인할 수 있습니다. 비밀번호는 원문이 아니라 해시(`password_hash`, `salt`)로 저장됩니다.
 
+**시트에 계정을 직접 적을 때:** `name`, `ID`, `password`, `permission`(`Editor` / `Viewer` / `Admin`), `activate`(`TRUE`)를 적으면 됩니다. 그 계정으로 처음 로그인하면 `password` 칸의 글이 해시로 옮겨지고 `password` 칸은 비워집니다. `Admin`은 `Editor`와 같은 일을 할 수 있습니다.
+
 ## 파일
 
 | 파일 | 설명 |

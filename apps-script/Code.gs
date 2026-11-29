@@ -18,7 +18,8 @@ const FILE_FOLDER_ID = '1fIqCf20F-NU1eT7OnYY6yZpVYuYDhH7A';
 const IMAGE_FOLDER_ID = '1f2X-d1rG5I85hYI8r-YNuNzE3MNOdieq';
 const APP_NAME = 'Image Prompt Manager';
 
-const ROLES = ['Editor', 'Viewer'];
+const ROLES = ['Editor', 'Viewer']; // 권한 신청에서 고를 수 있는 권한
+const EDIT_ROLES = ['Editor', 'Admin']; // 내용을 고칠 수 있는 권한 (Admin 은 시트에 직접 적은 관리자 계정)
 const EMAIL_RE = /^[^\s@]+@webtoon\.com$/; // 아이디는 @webtoon.com 회사 이메일만
 const SESSION_DAYS = 7; // 로그인 유지 기간
 const CELL_MAX = 50000; // 시트 한 칸에 들어가는 최대 글자 수
@@ -63,7 +64,7 @@ function include(filename) {
 /** 처음 한 번 편집기에서 실행한다: 권한 승인, 시트 머리글 만들기, 폴더 접근 확인. */
 function setup() {
   Object.keys(TABLES).forEach(function (name) { readTable_(name); });
-  usersSheet_();
+  userColumns_(usersSheet_());
   secret_();
   const names = [DriveApp.getFolderById(FILE_FOLDER_ID).getName(), DriveApp.getFolderById(IMAGE_FOLDER_ID).getName()];
   console.log('준비 완료. 시트: users, ' + Object.keys(TABLES).join(', ') + ' / 폴더: ' + names.join(', '));
@@ -78,7 +79,7 @@ function api(action, payload, token) {
 
     const user = verifyToken_(token);
     if (!user) return { ok: false, auth: true, message: '로그인이 만료되었습니다. 다시 로그인해 주세요.' };
-    const editor = user.role === 'Editor';
+    const editor = EDIT_ROLES.indexOf(user.role) !== -1;
     const denied = { ok: false, message: '권한이 없습니다.' };
 
     switch (action) {
@@ -147,16 +148,29 @@ function login_(b) {
 
   const sheet = usersSheet_();
   const col = userColumns_(sheet);
-  const row = findUser_(sheet, col, id);
-  if (!row || !row[col.password_hash]) return fail;
-  if (hash_(password, String(row[col.salt])) !== String(row[col.password_hash])) return fail;
+  const found = findUser_(sheet, col, id);
+  if (!found) return fail;
+  const row = found.values;
+
+  if (String(row[col.password_hash])) {
+    if (hash_(password, String(row[col.salt])) !== String(row[col.password_hash])) return fail;
+  } else {
+    // 관리자가 시트에 직접 적은 계정: password 칸의 글과 비교하고, 맞으면 해시로 바꿔 저장한 뒤 password 칸을 비운다
+    const plain = col.password === undefined ? '' : String(row[col.password]);
+    if (!plain || plain !== password) return fail;
+    const salt = Utilities.getUuid();
+    sheet.getRange(found.rowIndex, col.password_hash + 1).setValue(hash_(password, salt));
+    sheet.getRange(found.rowIndex, col.salt + 1).setValue(salt);
+    sheet.getRange(found.rowIndex, col.password + 1).setValue('');
+  }
 
   // 승인 상태는 아이디·비밀번호가 맞을 때만 알려 준다
   const activate = String(row[col.activate]).trim().toUpperCase();
   if (activate === 'FALSE') return { ok: false, status: 'rejected' };
   if (activate !== 'TRUE') return { ok: false, status: 'pending' };
 
-  const role = ROLES.indexOf(String(row[col.role]).trim()) === -1 ? 'Viewer' : String(row[col.role]).trim();
+  const given = String(row[col.role]).trim();
+  const role = ROLES.concat(EDIT_ROLES).indexOf(given) === -1 ? 'Viewer' : given;
   const user = { id: id, name: unsafe_(String(row[col.name])), role: role };
   return { ok: true, user: user, token: makeToken_(user) };
 }
@@ -188,15 +202,18 @@ function userColumns_(sheet) {
     }
     col[h] = idx;
   });
+  // 관리자가 직접 적는 password 열 (있을 때만). 로그인하면 해시로 옮기고 비운다
+  if (header.indexOf('password') !== -1) col.password = header.indexOf('password');
   return col;
 }
 
+/** 아이디로 계정 행을 찾는다 → { values, rowIndex(시트의 행 번호) } 또는 null */
 function findUser_(sheet, col, id) {
   const lastRow = sheet.getLastRow();
   if (lastRow < 2) return null;
   const values = sheet.getRange(2, 1, lastRow - 1, sheet.getLastColumn()).getValues();
   for (let i = 0; i < values.length; i++) {
-    if (String(values[i][col.id]).trim().toLowerCase() === id) return values[i];
+    if (String(values[i][col.id]).trim().toLowerCase() === id) return { values: values[i], rowIndex: i + 2 };
   }
   return null;
 }

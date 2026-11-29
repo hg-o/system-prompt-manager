@@ -292,7 +292,7 @@
         window.ImagePage.mount($("#image-page"), {
           tab: sub ? `${area.key}/${sub}` : area.key,
           user: currentUser,
-          canEdit: currentUser.role === "Editor",
+          canEdit: currentUser.role === "Editor" || currentUser.role === "Admin", // Admin: 시트에 직접 적은 관리자 계정
           openModal,
           closeModal,
         });

@@ -358,7 +358,7 @@ Image Prompt Manager(이전 이름: System Prompt Manager)의 화면 동작 규�
 
 | 무엇 | 어디 |
 | --- | --- |
-| 계정 | 스프레드시트 `database`의 `users` 시트. 원래 있던 머리글(`name`, `ID`, `password`, `permission`, `activate`)을 그대로 쓰고, `password_hash`, `salt`, `requested_at` 열을 오른쪽에 추가합니다. `permission` 열을 권한(role)으로 읽습니다. `password` 열은 쓰지 않습니다(원문 저장 금지). |
+| 계정 | 스프레드시트 `database`의 `users` 시트. 원래 있던 머리글(`name`, `ID`, `password`, `permission`, `activate`)을 그대로 쓰고, `password_hash`, `salt`, `requested_at` 열을 오른쪽에 추가합니다. `permission` 열을 권한(role)으로 읽습니다. 권한 값은 `Editor`, `Viewer`, `Admin`(시트에 직접 적은 관리자 계정, `Editor`와 같은 권한)입니다. 관리자가 시트에 계정을 직접 적은 경우(`password` 칸에 글이 있고 `password_hash`가 빈 칸) 첫 로그인 때 `password` 칸의 글과 비교하고, 맞으면 해시로 옮긴 뒤 `password` 칸을 비웁니다. 권한 신청으로 만든 계정은 `password` 칸을 쓰지 않습니다. |
 | 버전·설계안·실험안·비교 이미지·투표·의견 | 같은 스프레드시트의 `versions`, `designs`, `experiments`, `comparisons`, `comparison_images`, `votes`, `opinions` 시트. 열 구성은 `database.xlsx`와 같고(`Code.gs`의 `TABLES`), 시트·머리글이 없으면 자동으로 만듭니다. |
 | 실험 설계안 파일 | Drive 폴더 `file` |
 | 비교 이미지 | Drive 폴더 `image` |
@@ -420,3 +420,4 @@ Image Prompt Manager(이전 이름: System Prompt Manager)의 화면 동작 규�
 - 2026-11-29: 실험안 작성·의견수렴중 개편. 실험안의 `생성 이미지` 칸 삭제, 전체보기의 실험안을 갤러리 카드에서 목록으로 변경, 목록 아래에 `비교 이미지` 영역 추가(자동 번호, 캐릭터·생성 프롬프트·실험안별 이미지 1장). 후보 확정 조건에 비교 이미지 1개 이상·빈 이미지 칸 없음 추가, 넘어가지 못하는 이유를 안내 상자와 붉은 강조로 표시. 투표를 실험안 단위(이유 필수)에서 비교 이미지별 실험안 이미지 단위(여러 개 가능)로 바꾸고, 의견은 비교 이미지별 선택 입력으로 분리. 데이터 구조에서 실험안의 `images`·`votes` 삭제, 버전에 `comparisons[]` 추가.
 - 2026-11-29: BYK에 하위 항목 10개(`INPUT_SAFETY_CHECK` ~ `IMAGE_SAFETY_CHECK`) 드롭다운 추가. BYK에 들어가면 드롭다운만 나오고 항목을 골라야 화면이 나옴. 항목마다 Feature · Gen Prompt와 같은 화면을 쓰고 데이터는 따로 가짐. 주소 `#/byk/항목` 추가.
 - 2026-11-29: Apps Script 웹 앱으로 실제 저장 연결. `apps-script/Code.gs`(서버)와 `build_gas.py`(화면 파일 변환) 추가. 계정·버전·실험안·비교 이미지·투표·의견은 스프레드시트 `database`에, 설계안 파일은 Drive `file` 폴더에, 비교 이미지는 `image` 폴더에 저장. 화면은 Apps Script 안에서는 서버를, 정적 사이트에서는 시연용 샘플을 씀. 버전·실험안에 고유 ID 추가. 1번을 다시 쓰고 9번(서버 구조) 신설.
+- 2026-11-29: 시트에 직접 적은 계정(`password` 칸에 글, 해시 없음)으로 로그인할 수 있게 함. 첫 로그인 때 해시로 옮기고 `password` 칸을 비움. 권한 값 `Admin` 추가(`Editor`와 같은 권한). `setup`이 `users` 시트의 열도 만들도록 함.
