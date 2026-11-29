@@ -68,7 +68,149 @@
   const copyExp = (e, letter = e.letter) => ({ ...cloneExp(e), letter, votes: [], saved: "saved" });
   const makeFinal = (e) => ({ ...copyExp(e, FINAL), source: e.letter });
 
-  // 실험 설계안: { id, type: "file" | "text", createdAt, file?: { name, url }, title?, purpose?, body? }
+  // ---------- 본문 서식 (실험 설계안 직접 작성) ----------
+  // 본문은 서식이 들어간 HTML 로 저장한다. 허용하는 것: 제목(h3), 본문 문단(p), 굵게(b), 불렛 목록(ul/li), 구분선(hr), 줄바꿈(br).
+  // 그 밖의 태그와 모든 속성은 버린다 (화면에 innerHTML 로 넣으므로 반드시 거른다. 서버에서도 똑같이 걸러야 한다).
+  // 브라우저 편집기는 문단 안에 목록·구분선을 끼워 넣기도 하므로, 저장할 때 블록을 한 줄로 펴서 정리한다.
+  const RTE_DROP = ["SCRIPT", "STYLE", "IFRAME", "OBJECT", "EMBED", "TEMPLATE", "NOSCRIPT", "SVG", "MATH"];
+  const RTE_HEADINGS = ["H1", "H2", "H3", "H4", "H5", "H6"];
+  const RTE_PARAS = ["P", "DIV", "LI", "BLOCKQUOTE", "PRE"];
+
+  // 글자 서식만 남긴다: 글자, 줄바꿈(br), 굵게(b). 그 밖의 태그는 내용만 남긴다
+  function richInline(node) {
+    return [...node.childNodes]
+      .map((n) => {
+        if (n.nodeType === Node.TEXT_NODE) return esc(n.nodeValue);
+        if (n.nodeType !== Node.ELEMENT_NODE) return "";
+        const tag = n.tagName.toUpperCase();
+        if (RTE_DROP.includes(tag) || tag === "HR") return "";
+        if (tag === "BR") return "<br>";
+        const inner = richInline(n);
+        return (tag === "B" || tag === "STRONG") && inner ? `<b>${inner}</b>` : inner;
+      })
+      .join("");
+  }
+
+  // 블록 단위로 정리한다: 제목(h3), 문단(p), 목록(ul/li), 구분선(hr). 블록 밖에 놓인 글자는 문단으로 감싼다
+  function richBlocks(node) {
+    let out = "";
+    let run = "";
+    const flush = () => {
+      if (run.replace(/&nbsp;/g, " ").trim()) out += `<p>${run}</p>`; // 빈 줄(<br>만 있는 문단)은 남긴다
+      run = "";
+    };
+    node.childNodes.forEach((n) => {
+      if (n.nodeType === Node.TEXT_NODE) return void (run += esc(n.nodeValue));
+      if (n.nodeType !== Node.ELEMENT_NODE) return;
+      const tag = n.tagName.toUpperCase();
+      if (RTE_DROP.includes(tag)) return;
+      if (tag === "BR") return void (run += "<br>");
+      if (tag === "HR") {
+        flush();
+        out += "<hr>";
+      } else if (RTE_HEADINGS.includes(tag)) {
+        flush();
+        const inner = richInline(n);
+        if (inner.trim()) out += `<h3>${inner}</h3>`;
+      } else if (tag === "UL" || tag === "OL") {
+        flush();
+        const items = [...n.children].map((li) => richInline(li)).filter((x) => x.trim());
+        if (items.length) out += `<ul>${items.map((x) => `<li>${x}</li>`).join("")}</ul>`;
+      } else if (RTE_PARAS.includes(tag)) {
+        flush();
+        out += richBlocks(n);
+      } else {
+        const inner = richInline(n);
+        run += (tag === "B" || tag === "STRONG") && inner ? `<b>${inner}</b>` : inner;
+      }
+    });
+    flush();
+    return out;
+  }
+
+  function sanitizeRich(html) {
+    const tpl = document.createElement("template");
+    tpl.innerHTML = String(html || "");
+    return richBlocks(tpl.content);
+  }
+  // 글자도 구분선도 없으면 빈 본문으로 본다
+  const isRichEmpty = (html) => !/<hr>/.test(html) && !html.replace(/<[^>]*>/g, "").replace(/&nbsp;/g, " ").trim();
+
+  // 본문 도구 모음: 제목 / 본문 / 굵게 / 불렛 목록 / 구분선
+  const RTE_TOOLS = [
+    { cmd: "h3", label: "제목", title: "선택한 줄을 제목으로" },
+    { cmd: "p", label: "본문", title: "선택한 줄을 본문으로" },
+    { sep: true },
+    { cmd: "bold", label: "<b>B</b>", title: "굵게 (Ctrl+B)" },
+    { cmd: "ul", label: "• 목록", title: "불렛 목록" },
+    { cmd: "hr", label: "― 구분선", title: "구분선 넣기" },
+  ];
+
+  function rteToolbar() {
+    return `<div class="rte__bar" role="toolbar" aria-label="본문 서식">${RTE_TOOLS.map((t) =>
+      t.sep
+        ? `<span class="rte__sep" aria-hidden="true"></span>`
+        : `<button type="button" class="rte__btn" data-action="rte-cmd" data-cmd="${t.cmd}" title="${t.title}" aria-pressed="false">${t.label}</button>`
+    ).join("")}</div>`;
+  }
+
+  // 구분선: 커서가 있는 줄(블록) 바로 아래에 구분선과 빈 문단을 넣고, 커서를 그 문단으로 옮긴다.
+  // (브라우저 기본 명령은 구분선을 문단 안에 끼워 넣어 그 뒤의 편집이 꼬이므로 직접 넣는다)
+  function rteInsertRule(body) {
+    const sel = document.getSelection();
+    let block = sel && sel.rangeCount && body.contains(sel.anchorNode) ? sel.anchorNode : null;
+    while (block && block.parentNode !== body) block = block.parentNode;
+    const hr = document.createElement("hr");
+    const para = document.createElement("p");
+    para.appendChild(document.createElement("br"));
+    if (block && block !== body) block.after(hr, para);
+    else body.append(hr, para);
+    const range = document.createRange();
+    range.setStart(para, 0);
+    range.collapse(true);
+    sel.removeAllRanges();
+    sel.addRange(range);
+  }
+
+  function rteExec(cmd) {
+    const body = ctx.container.querySelector("[data-rte]");
+    if (!body || !ctx.designForm) return;
+    if (!body.contains(document.activeElement) && document.activeElement !== body) body.focus();
+    if (cmd === "h3" || cmd === "p") document.execCommand("formatBlock", false, cmd);
+    else if (cmd === "bold") document.execCommand("bold");
+    else if (cmd === "ul") {
+      // 제목 줄에서 목록을 만들면 목록이 제목 안에 들어가므로, 먼저 본문으로 바꾼다
+      if (String(document.queryCommandValue("formatBlock")).toLowerCase() === "h3") document.execCommand("formatBlock", false, "p");
+      document.execCommand("insertUnorderedList");
+    }
+    else if (cmd === "hr") rteInsertRule(body);
+    ctx.designForm.body = body.innerHTML;
+    rteSync();
+  }
+
+  // 커서가 있는 곳의 서식을 도구 모음 버튼에 표시한다
+  function rteSync() {
+    const body = ctx && ctx.container.querySelector("[data-rte]");
+    if (!body) return;
+    const sel = document.getSelection();
+    const inside = !!sel && sel.rangeCount > 0 && body.contains(sel.anchorNode);
+    const block = inside ? String(document.queryCommandValue("formatBlock")).toLowerCase() : "";
+    const inList = inside && document.queryCommandState("insertUnorderedList");
+    const on = {
+      h3: block === "h3",
+      p: inside && !inList && block !== "h3",
+      bold: inside && block !== "h3" && document.queryCommandState("bold"), // 제목은 원래 굵으므로 표시하지 않는다
+      ul: inList,
+    };
+    ctx.container.querySelectorAll("[data-cmd]").forEach((b) => {
+      const active = !!on[b.dataset.cmd];
+      b.classList.toggle("is-active", active);
+      b.setAttribute("aria-pressed", active);
+    });
+  }
+  document.addEventListener("selectionchange", rteSync);
+
+  // 실험 설계안: { id, type: "file" | "text", createdAt, file?: { name, url }, title?, purpose?, body?(서식 HTML) }
   let designSeq = 0;
   const newDesignId = () => `d${++designSeq}`;
   const copyDesigns = (list) => list.map((d) => ({ ...d, file: d.file ? { ...d.file } : null }));
@@ -126,7 +268,7 @@
       file: null,
       title: `[샘플] ${tabLabel} 기본 프롬프트 설계`,
       purpose: `[샘플] ${tabLabel} 첫 버전입니다. 기준이 될 프롬프트를 정합니다.`,
-      body: `[샘플] 실험 설계 본문\n\n1. 배경\n2. 가설\n3. 실험 방법\n4. 평가 기준`,
+      body: `<h3>[샘플] 실험 설계 본문</h3><ul><li>배경</li><li>가설</li><li>실험 방법</li><li>평가 기준</li></ul>`,
     };
     const v2design = {
       id: newDesignId(),
@@ -135,7 +277,10 @@
       file: null,
       title: `[샘플] ${tabLabel} 출력 형식 개선 설계`,
       purpose: `[샘플] V1 최종본을 바탕으로 출력 형식을 다듬습니다.`,
-      body: `[샘플] 실험 설계 본문\n\n1. 배경: V1 결과물의 출력 형식이 일정하지 않음\n2. 가설: 제약 조건을 명시하면 형식이 안정된다\n3. 실험 방법: 실험안 3개(A~C)를 같은 입력으로 비교\n4. 평가 기준: 형식 준수, 이미지 품질`,
+      body:
+        `<h3>[샘플] 배경</h3><p>V1 결과물의 출력 형식이 <b>일정하지 않습니다.</b></p>` +
+        `<h3>[샘플] 가설</h3><p>제약 조건을 명시하면 형식이 안정됩니다.</p><hr>` +
+        `<h3>[샘플] 실험 방법과 평가 기준</h3><ul><li>실험안 3개(A~C)를 <b>같은 입력</b>으로 비교</li><li>평가 기준: 형식 준수, 이미지 품질</li></ul>`,
     };
     const v2file = {
       id: newDesignId(),
@@ -381,10 +526,13 @@
           <span class="vfield__label">개선 목적</span>
           <textarea class="input textarea" rows="3" data-dfield="purpose" ${ro}>${esc(f.purpose)}</textarea>
         </label>
-        <label class="vfield">
+        <div class="vfield">
           <span class="vfield__label">본문</span>
-          <textarea class="input textarea" rows="10" data-dfield="body" ${ro}>${esc(f.body)}</textarea>
-        </label>
+          <div class="rte${editable ? "" : " is-readonly"}">
+            ${editable ? rteToolbar() : ""}
+            <div class="rte__body" data-rte ${editable ? `contenteditable="true" role="textbox" aria-multiline="true" aria-label="본문" data-placeholder="본문을 적어 주세요. 위 버튼으로 제목, 굵게, 목록, 구분선을 넣을 수 있습니다."` : ""}>${sanitizeRich(f.body)}</div>
+          </div>
+        </div>
         <p class="field__error">${esc(f.error || "")}</p>
         ${
           editable
@@ -1046,6 +1194,11 @@
         if (ctx.voteDraft) ctx.voteDraft.text = el.value;
         return autoGrow(el);
       }
+      // 실험 설계안 본문(서식 편집기)
+      if (el.hasAttribute("data-rte")) {
+        if (ctx.designForm) ctx.designForm.body = el.innerHTML;
+        return;
+      }
       // 실험 설계안 직접 작성 폼: 저장을 눌러야 반영된다
       if (el.dataset.dfield) {
         if (!ctx.designForm || el.readOnly) return;
@@ -1063,6 +1216,20 @@
       const counter = el.closest(".vfield").querySelector(".counter");
       if (counter && el.maxLength > 0) counter.textContent = `${el.value.length}/${el.maxLength}`;
       if (el.tagName === "TEXTAREA") autoGrow(el);
+    });
+
+    // 본문 도구 모음 버튼을 눌러도 본문의 커서·선택이 풀리지 않게 한다
+    container.addEventListener("mousedown", (e) => {
+      if (e.target.closest("[data-cmd]")) e.preventDefault();
+    });
+    // 본문에 붙여넣을 때는 서식을 빼고 글자만 넣는다
+    container.addEventListener("paste", (e) => {
+      if (!e.target.closest("[data-rte]")) return;
+      e.preventDefault();
+      document.execCommand("insertText", false, (e.clipboardData || window.clipboardData).getData("text/plain"));
+    });
+    container.addEventListener("focusin", (e) => {
+      if (e.target.closest("[data-rte]")) document.execCommand("defaultParagraphSeparator", false, "p");
     });
 
     // 갤러리 카드는 Enter·Space 로도 열 수 있다
@@ -1155,6 +1322,9 @@
           render();
           ctx.container.querySelector('[data-dfield="title"]').focus();
           break;
+        case "rte-cmd":
+          if (can.editDesign()) rteExec(el.dataset.cmd);
+          break;
         case "open-design": {
           const d = v.designs.find((x) => x.id === el.dataset.id);
           if (!d) return;
@@ -1177,10 +1347,12 @@
             ctx.container.querySelector('[data-dfield="title"]').focus();
             return;
           }
+          const clean = sanitizeRich(f.body);
+          const body = isRichEmpty(clean) ? "" : clean;
           const existing = f.id && v.designs.find((x) => x.id === f.id);
-          if (existing) Object.assign(existing, { title, purpose: f.purpose, body: f.body });
+          if (existing) Object.assign(existing, { title, purpose: f.purpose, body });
           else {
-            const d = { id: newDesignId(), type: "text", createdAt: today(), file: null, title, purpose: f.purpose, body: f.body };
+            const d = { id: newDesignId(), type: "text", createdAt: today(), file: null, title, purpose: f.purpose, body };
             v.designs.unshift(d); // 최신순
             if (!mainDesign(v)) v.mainDesign = d.id;
           }

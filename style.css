@@ -1263,3 +1263,37 @@ body.is-app .bg-blob { display: none; }
 
 /* 실험 설계안 세부 페이지 */
 .design-back { margin-bottom: 14px; }
+
+/* ---------- 본문 서식 편집기 (실험 설계안 직접 작성) ---------- */
+.rte { border: 1px solid var(--border); border-radius: 10px; background: #fff; overflow: hidden; }
+.rte:focus-within { border-color: var(--green); box-shadow: 0 0 0 3px rgba(0, 224, 116, .15); }
+.rte.is-readonly { background: #f9fafb; }
+.rte__bar { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; padding: 6px 8px; border-bottom: 1px solid var(--border); background: #fafbfc; }
+.rte__btn {
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: none;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.rte__btn b { font-weight: 800; }
+.rte__btn:hover { background: #eef0f2; }
+.rte__btn.is-active { border-color: #b7ecd1; background: #e8f8ef; color: #047a40; font-weight: 700; }
+.rte__sep { width: 1px; height: 18px; margin: 0 4px; background: var(--border); }
+.rte__body { min-height: 220px; padding: 14px 16px; font-size: 14.5px; line-height: 1.7; color: var(--ink); outline: none; overflow-wrap: anywhere; }
+.rte.is-readonly .rte__body { min-height: 0; }
+.rte__body:empty::before { content: attr(data-placeholder); color: var(--subtle); }
+.rte__body > :first-child { margin-top: 0; }
+.rte__body > :last-child { margin-bottom: 0; }
+.rte__body h3 { margin: 18px 0 6px; font-size: 17px; font-weight: 700; line-height: 1.4; color: var(--ink); }
+.rte__body p { margin: 0 0 8px; }
+.rte__body b { font-weight: 700; }
+.rte__body ul { margin: 0 0 8px; padding-left: 22px; list-style: disc; }
+.rte__body li { margin: 2px 0; }
+.rte__body hr { height: 0; margin: 16px 0; border: 0; border-top: 1px solid #cfd4db; }
