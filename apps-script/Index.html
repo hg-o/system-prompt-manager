@@ -46,6 +46,7 @@
       ID 등록 및 권한 요청
     </button>
     <p class="hint">권한은 관리자 승인 후 부여됩니다.</p>
+    <p class="hint hint--version" id="server-version" hidden></p>
   </main>
 
   <!-- 로그인 후 화면 -->
@@ -84,6 +85,9 @@
             <span class="user-chip__name" id="user-name"></span>
             <span class="user-chip__role" id="user-role"></span>
           </div>
+          <button type="button" class="topbar__icon" id="open-pw" aria-label="비밀번호 변경" title="비밀번호 변경">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4" /><path d="m11 12 9-9M17 6l3 3M14 9l2 2" /></svg>
+          </button>
           <button type="button" class="topbar__icon" id="logout" aria-label="로그아웃" title="로그아웃">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h3" /><path d="M16 17l5-5-5-5" /><path d="M21 12H9" /></svg>
           </button>
@@ -188,6 +192,41 @@
         <div class="btn-row">
           <button type="button" class="btn btn--outline" data-close>취소</button>
           <button type="submit" class="btn btn--primary" id="signup-submit">권한 신청하기</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 비밀번호 변경 -->
+  <div class="modal" id="pw-modal" role="dialog" aria-modal="true" aria-labelledby="pw-title" hidden>
+    <div class="modal__backdrop" data-close></div>
+    <div class="modal__panel">
+      <button type="button" class="icon-btn modal__close" data-close aria-label="닫기">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12" /></svg>
+      </button>
+      <h2 class="modal__title" id="pw-title">비밀번호 변경</h2>
+      <p class="modal__desc">현재 비밀번호를 확인한 뒤 새 비밀번호로 바꿉니다.</p>
+
+      <form id="pw-form" class="form" novalidate>
+        <div class="field">
+          <label class="field__label" for="pw-current">현재 비밀번호 <span class="req">*</span></label>
+          <input class="input" id="pw-current" name="current" type="password" autocomplete="current-password" required />
+          <p class="field__error" data-for="current"></p>
+        </div>
+        <div class="field">
+          <label class="field__label" for="pw-next">새 비밀번호 <span class="req">*</span></label>
+          <input class="input" id="pw-next" name="next" type="password" placeholder="영문, 숫자, 기호 · 8자 이상" autocomplete="new-password" required />
+          <p class="field__error" data-for="next"></p>
+        </div>
+        <div class="field">
+          <label class="field__label" for="pw-confirm">새 비밀번호 확인 <span class="req">*</span></label>
+          <input class="input" id="pw-confirm" name="confirm" type="password" autocomplete="new-password" required />
+          <p class="field__error" data-for="confirm"></p>
+        </div>
+        <p class="form-error" id="pw-error" role="alert" hidden></p>
+        <div class="btn-row">
+          <button type="button" class="btn btn--outline" data-close>취소</button>
+          <button type="submit" class="btn btn--primary" id="pw-submit">변경하기</button>
         </div>
       </form>
     </div>

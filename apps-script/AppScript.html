@@ -76,6 +76,18 @@
     });
   }
 
+  // 로그인 화면 아래에 지금 배포된 서버 코드의 버전을 보여준다 (새 코드가 반영됐는지 확인하는 용도)
+  if (LIVE) {
+    const versionEl = $("#server-version");
+    const show = (text) => {
+      versionEl.textContent = text;
+      versionEl.hidden = false;
+    };
+    callServer("version")
+      .then((data) => show(data && data.ok ? `서버 버전 ${data.version}` : "서버 버전을 확인할 수 없습니다. Code.gs 를 바꾼 뒤 '새 버전'으로 배포했는지 확인해 주세요."))
+      .catch(() => show("서버에 연결하지 못했습니다."));
+  }
+
   function setLoading(btn, loading) {
     btn.disabled = loading;
     btn.classList.toggle("is-loading", loading);
@@ -331,12 +343,69 @@
     // 저장된 로그인 정보를 읽지 못하면 로그인 화면에서 시작한다
   }
 
+  // ---------- 비밀번호 변경 ----------
+  const pwModal = $("#pw-modal");
+  const pwForm = $("#pw-form");
+  const pwError = $("#pw-error");
+  const pwBtn = $("#pw-submit");
+  const PW_FIELDS = ["current", "next", "confirm"];
+  const weakPassword = (p) => p.length < 8 || !/[A-Za-z]/.test(p) || !/[0-9]/.test(p) || !/[^A-Za-z0-9]/.test(p);
+
+  function setPwError(name, msg) {
+    pwForm.elements[name].classList.toggle("is-invalid", !!msg);
+    pwForm.querySelector(`.field__error[data-for="${name}"]`).textContent = msg || "";
+  }
+
+  $("#open-pw").addEventListener("click", () => {
+    pwForm.reset();
+    PW_FIELDS.forEach((n) => setPwError(n, ""));
+    showFormError(pwError, "");
+    openModal(pwModal);
+  });
+  PW_FIELDS.forEach((n) => pwForm.elements[n].addEventListener("input", () => setPwError(n, "")));
+
+  pwForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    showFormError(pwError, "");
+    const v = { current: pwForm.elements.current.value, next: pwForm.elements.next.value, confirm: pwForm.elements.confirm.value };
+    const errors = {};
+    if (!v.current) errors.current = "현재 비밀번호를 입력해 주세요.";
+    if (!v.next) errors.next = "새 비밀번호를 입력해 주세요.";
+    else if (weakPassword(v.next)) errors.next = "영문, 숫자, 기호를 모두 포함해 8자 이상 입력해 주세요.";
+    else if (v.next === v.current) errors.next = "현재 비밀번호와 다른 비밀번호를 입력해 주세요.";
+    if (v.confirm !== v.next) errors.confirm = "새 비밀번호와 같게 입력해 주세요.";
+    PW_FIELDS.forEach((n) => setPwError(n, errors[n]));
+    const firstInvalid = PW_FIELDS.find((n) => errors[n]);
+    if (firstInvalid) return pwForm.elements[firstInvalid].focus();
+
+    setLoading(pwBtn, true);
+    try {
+      // 정적 사이트(시연용)에서는 저장하지 않고 완료 안내만 띄운다
+      const data = LIVE ? await window.Backend.call("changePassword", { current: v.current, next: v.next }) : { ok: true };
+      if (!data.ok) {
+        if (data.auth) return closeModal(pwModal);
+        if (data.field) setPwError(data.field, data.message);
+        else showFormError(pwError, data.message || "비밀번호를 바꾸지 못했습니다.");
+        return;
+      }
+      pwForm.reset();
+      pwModal.hidden = true;
+      $("#done-message").textContent = "비밀번호가 변경되었습니다.";
+      openModal(doneModal);
+    } catch (err) {
+      showFormError(pwError, err.message);
+    } finally {
+      setLoading(pwBtn, false);
+    }
+  });
+
   // ---------- 회원가입 ----------
   const signupModal = $("#signup-modal");
   const doneModal = $("#done-modal");
   const signupForm = $("#signup-form");
   const signupError = $("#signup-error");
   const signupBtn = $("#signup-submit");
+  const SIGNUP_DONE = $("#done-message").textContent; // 신청 완료 안내 문구 (같은 안내창을 비밀번호 변경 완료에도 쓴다)
 
   $("#open-signup").addEventListener("click", () => openModal(signupModal));
 
@@ -411,6 +480,7 @@
       }
       resetSignup();
       signupModal.hidden = true;
+      $("#done-message").textContent = SIGNUP_DONE;
       openModal(doneModal);
     } catch (err) {
       showFormError(signupError, err.message);

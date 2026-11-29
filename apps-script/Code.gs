@@ -17,6 +17,8 @@ const SPREADSHEET_ID = '1DZaLuzsIrT3cKZqDXv-Z65bEuGMi1Vah8TchlGrsahg';
 const FILE_FOLDER_ID = '1fIqCf20F-NU1eT7OnYY6yZpVYuYDhH7A';
 const IMAGE_FOLDER_ID = '1f2X-d1rG5I85hYI8r-YNuNzE3MNOdieq';
 const APP_NAME = 'Image Prompt Manager';
+// 지금 배포된 서버 코드의 버전. 로그인 화면 아래에 보인다 (새 코드가 반영됐는지 확인하는 용도). 서버 코드를 고칠 때마다 올린다
+const SERVER_VERSION = '2026-11-29.5';
 
 const ROLES = ['Editor', 'Viewer']; // 권한 신청에서 고를 수 있는 권한
 const EDIT_ROLES = ['Editor', 'Admin']; // 내용을 고칠 수 있는 권한 (Admin 은 시트에 직접 적은 관리자 계정)
@@ -76,6 +78,7 @@ function api(action, payload, token) {
     payload = payload || {};
     if (action === 'login') return login_(payload);
     if (action === 'signup') return signup_(payload);
+    if (action === 'version') return { ok: true, version: SERVER_VERSION };
 
     const user = verifyToken_(token);
     if (!user) return { ok: false, auth: true, message: '로그인이 만료되었습니다. 다시 로그인해 주세요.' };
@@ -89,6 +92,7 @@ function api(action, payload, token) {
       case 'vote': return vote_(payload, user);
       case 'opinion': return opinion_(payload, user);
       case 'fileData': return fileData_(payload);
+      case 'changePassword': return changePassword_(payload, user);
       default: return { ok: false, message: '알 수 없는 요청입니다.' };
     }
   } catch (err) {
@@ -112,7 +116,7 @@ function signup_(b) {
 
   if (!name || name.length > 100) return { ok: false, field: 'name', message: '이름은 1~100자로 입력해 주세요.' };
   if (!EMAIL_RE.test(id)) return { ok: false, field: 'id', message: '@webtoon.com 이메일 주소만 사용할 수 있습니다.' };
-  if (password.length < 8 || !/[A-Za-z]/.test(password) || !/[0-9]/.test(password) || !/[^A-Za-z0-9]/.test(password)) {
+  if (weakPassword_(password)) {
     return { ok: false, field: 'password', message: '영문, 숫자, 기호를 모두 포함해 8자 이상 입력해 주세요.' };
   }
   if (ROLES.indexOf(role) === -1) return { ok: false, field: 'role', message: '권한을 선택해 주세요.' };
@@ -152,18 +156,7 @@ function login_(b) {
   if (!found) return fail;
   const row = found.values;
 
-  // password 칸에 글이 있으면 그것이 지금 비밀번호다 (관리자가 시트에 직접 적은 새 계정, 또는 비밀번호 재설정).
-  // 맞으면 해시로 바꿔 저장하고 password 칸을 비운다. 칸이 비어 있으면 저장된 해시와 비교한다.
-  const plain = col.password === undefined ? '' : String(row[col.password]);
-  if (plain) {
-    if (plain !== password) return fail;
-    const salt = Utilities.getUuid();
-    sheet.getRange(found.rowIndex, col.password_hash + 1).setValue(hash_(password, salt));
-    sheet.getRange(found.rowIndex, col.salt + 1).setValue(salt);
-    sheet.getRange(found.rowIndex, col.password + 1).setValue('');
-  } else if (!String(row[col.password_hash]) || hash_(password, String(row[col.salt])) !== String(row[col.password_hash])) {
-    return fail;
-  }
+  if (!checkPassword_(sheet, col, found, password)) return fail;
 
   // 승인 상태는 아이디·비밀번호가 맞을 때만 알려 준다
   const activate = String(row[col.activate]).trim().toUpperCase();
@@ -174,6 +167,55 @@ function login_(b) {
   const role = ROLES.concat(EDIT_ROLES).indexOf(given) === -1 ? 'Viewer' : given;
   const user = { id: id, name: unsafe_(String(row[col.name])), role: role };
   return { ok: true, user: user, token: makeToken_(user) };
+}
+
+/**
+ * 비밀번호가 맞는지 확인한다.
+ * password 칸에 글이 있으면 그것이 지금 비밀번호다 (관리자가 시트에 직접 적은 새 계정, 또는 비밀번호 재설정).
+ * 맞으면 해시로 바꿔 저장하고 password 칸을 비운다. 칸이 비어 있으면 저장된 해시와 비교한다.
+ */
+function checkPassword_(sheet, col, found, password) {
+  const row = found.values;
+  const plain = col.password === undefined ? '' : String(row[col.password]);
+  if (plain) {
+    if (plain !== password) return false;
+    setPassword_(sheet, col, found.rowIndex, password);
+    return true;
+  }
+  return !!String(row[col.password_hash]) && hash_(password, String(row[col.salt])) === String(row[col.password_hash]);
+}
+
+/** 비밀번호를 해시로 저장하고 password 칸(있으면)을 비운다. */
+function setPassword_(sheet, col, rowIndex, password) {
+  const salt = Utilities.getUuid();
+  sheet.getRange(rowIndex, col.password_hash + 1).setValue(hash_(password, salt));
+  sheet.getRange(rowIndex, col.salt + 1).setValue(salt);
+  if (col.password !== undefined) sheet.getRange(rowIndex, col.password + 1).setValue('');
+}
+
+function weakPassword_(password) {
+  return password.length < 8 || !/[A-Za-z]/.test(password) || !/[0-9]/.test(password) || !/[^A-Za-z0-9]/.test(password);
+}
+
+/** 로그인한 사람이 자기 비밀번호를 바꾼다. payload: { current, next } */
+function changePassword_(p, user) {
+  const current = String(p.current || '');
+  const next = String(p.next || '');
+  if (weakPassword_(next)) return { ok: false, field: 'next', message: '영문, 숫자, 기호를 모두 포함해 8자 이상 입력해 주세요.' };
+  if (next === current) return { ok: false, field: 'next', message: '현재 비밀번호와 다른 비밀번호를 입력해 주세요.' };
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const sheet = usersSheet_();
+    const col = userColumns_(sheet);
+    const found = findUser_(sheet, col, user.id);
+    if (!found || !checkPassword_(sheet, col, found, current)) return { ok: false, field: 'current', message: '현재 비밀번호가 올바르지 않습니다.' };
+    setPassword_(sheet, col, found.rowIndex, next);
+    return { ok: true };
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 function usersSheet_() {
