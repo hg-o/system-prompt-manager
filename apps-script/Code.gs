@@ -19,7 +19,7 @@ const IMAGE_FOLDER_ID = '1f2X-d1rG5I85hYI8r-YNuNzE3MNOdieq';
 const APP_NAME = 'Image Prompt Manager';
 // 배포 버전. 코드를 고칠 때마다 올린다. build_gas.py 가 이 값을 html 파일 네 개에도 찍어 넣고,
 // 화면(로그인 화면 아래, 사이드바 아래)은 다섯 파일의 버전이 모두 같은지 보여준다 (붙여 넣지 않은 파일을 찾는 용도).
-const SERVER_VERSION = '2026-11-29.7';
+const SERVER_VERSION = '2026-11-29.8';
 
 const ROLES = ['Editor', 'Viewer']; // 권한 신청에서 고를 수 있는 권한
 const EDIT_ROLES = ['Editor', 'Admin']; // 내용을 고칠 수 있는 권한 (Admin 은 시트에 직접 적은 관리자 계정)
@@ -43,7 +43,7 @@ const TABLES = {
   designs: ['id', 'version_id', 'sort_order', 'type', 'saved', 'created_at', 'file_name', 'file_url', 'title', 'purpose', 'body'],
   experiments: ['id', 'version_id', 'letter', 'saved', 'source_experiment_id', 'title', 'purpose', 'format', 'example', 'prompt'],
   comparisons: ['id', 'version_id', 'no', 'character', 'prompt'],
-  comparison_images: ['id', 'comparison_id', 'experiment_id', 'name', 'url'],
+  comparison_images: ['id', 'comparison_id', 'experiment_id', 'name', 'url', 'prompt'], // url 이 비고 prompt 만 있는 행도 있다 (이미지를 올리기 전에 개별 프롬프트만 적은 경우)
   votes: ['id', 'comparison_id', 'experiment_id', 'user_id', 'name', 'at'],
   opinions: ['id', 'comparison_id', 'user_id', 'name', 'text', 'at'],
 };
@@ -456,15 +456,19 @@ function buildVersions_(db, area) {
 
 function comparisonOut_(c, images, votes, opinions, letterOf) {
   const imageMap = {};
+  const promptMap = {};
   images.forEach(function (img) {
     const letter = letterOf[img.experiment_id];
-    if (letter && letter !== FINAL) imageMap[letter] = { name: img.name, url: img.url };
+    if (!letter || letter === FINAL) return;
+    if (img.url) imageMap[letter] = { name: img.name, url: img.url };
+    if (img.prompt) promptMap[letter] = img.prompt;
   });
   return {
     id: c.id,
     character: c.character,
     prompt: c.prompt,
     images: imageMap,
+    prompts: promptMap,
     votes: votesOut_(votes, letterOf),
     opinions: opinionsOut_(opinions),
   };
@@ -568,10 +572,15 @@ function saveArea_(p) {
         const sentId = str(c.id);
         const id = idOf(c.id, 'cmp');
         next.comparisons.push({ id: id, version_id: versionId, no: n + 1, character: str(c.character).slice(0, 100), prompt: str(c.prompt) });
-        Object.keys(c.images || {}).forEach(function (letter) {
-          const img = c.images[letter];
-          if (!expIds[letter] || !img || !img.url) return;
-          next.comparison_images.push({ id: newId_('img'), comparison_id: id, experiment_id: expIds[letter], name: str(img.name), url: str(img.url) });
+        // 실험안별 이미지와 개별 프롬프트(선택). 둘 중 하나라도 있으면 행을 만든다
+        const imgs = c.images || {};
+        const prompts = c.prompts || {};
+        LETTERS.forEach(function (letter) {
+          const img = imgs[letter];
+          const url = img && img.url ? str(img.url) : '';
+          const prompt = str(prompts[letter]);
+          if (!expIds[letter] || (!url && !prompt.trim())) return;
+          next.comparison_images.push({ id: newId_('img'), comparison_id: id, experiment_id: expIds[letter], name: url ? str(img.name) : '', url: url, prompt: prompt });
         });
         // 투표·의견: 시트에 있던 것을 그대로 둔다 (의견수렴중 이후 단계이고, 같은 비교 이미지·실험안이 남아 있을 때만)
         if (votingOpen && id === sentId) {
@@ -622,7 +631,7 @@ function vote_(p, user) {
     const db = { comparisons: readTable_('comparisons'), versions: readTable_('versions'), experiments: readTable_('experiments'), comparison_images: readTable_('comparison_images'), votes: readTable_('votes'), opinions: readTable_('opinions') };
     const ctx = votingContext_(db, p);
     const expId = Object.keys(ctx.letterOf).filter(function (id) { return ctx.letterOf[id] === p.letter && p.letter !== FINAL; })[0];
-    const hasImage = db.comparison_images.rows.some(function (r) { return r.comparison_id === ctx.cmp.id && r.experiment_id === expId; });
+    const hasImage = db.comparison_images.rows.some(function (r) { return r.comparison_id === ctx.cmp.id && r.experiment_id === expId && r.url; });
     if (!expId || !hasImage) throw fail_('투표할 이미지를 찾을 수 없습니다. 화면을 새로고침해 주세요.');
 
     const same = function (r) { return r.comparison_id === ctx.cmp.id && r.experiment_id === expId && r.user_id === user.id; };
