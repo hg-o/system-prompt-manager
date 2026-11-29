@@ -1,5 +1,5 @@
 <script>
-window.__BUILD = window.__BUILD || {}; window.__BUILD.image = "2026-11-29.8";
+window.__BUILD = window.__BUILD || {}; window.__BUILD.image = "2026-11-29.9";
 // Feature / BYK / Gen Prompt 화면: 영역별 프롬프트 버전과 실험 관리 (프로토타입)
 // 세 영역은 같은 화면을 쓰고 데이터만 따로 가진다. 사이드바와 Home 의 버튼으로 오간다 (코드에서는 영역을 tab 이라 부른다).
 // BYK 는 하위 항목(BYK_SUBS) 10개로 나뉘고, 항목마다 같은 화면을 쓰며 데이터를 따로 가진다 (tab 값: "byk/항목"). 항목 드롭다운은 app.js 가 그린다.
@@ -590,7 +590,6 @@ window.__BUILD = window.__BUILD || {}; window.__BUILD.image = "2026-11-29.8";
   //   picking     의견수렴중 '최종 선택' 모드 { letter | null }
   //   opinionDraft  비교 이미지별로 적고 있는 의견 { 비교 이미지 id: 글 }
   //   cmpError    비교 이미지 올리기 오류 { id, letter, message }
-  //   promptOpen  펼쳐 둔 개별 프롬프트 { "비교 이미지 id:실험안 글자": true }
   //   checked     '실험안 후보 확정'을 눌렀지만 넘어가지 못한 상태 (이유와 해당 위치를 강조한다)
   //   designMenu / designForm / designError   실험 설계안 추가 메뉴 / 직접 작성 폼 / 파일 형식 오류
   let ctx = null;
@@ -643,7 +642,6 @@ window.__BUILD = window.__BUILD || {}; window.__BUILD.image = "2026-11-29.8";
   const VIEW_DEFAULTS = {
     cmpError: null,
     opinionDraft: {},
-    promptOpen: {},
     checked: false,
     editor: null,
     picking: null,
@@ -654,13 +652,13 @@ window.__BUILD = window.__BUILD || {}; window.__BUILD.image = "2026-11-29.8";
 
   // 버전·탭·단계가 바뀔 때 화면에만 있는 임시 상태를 지운다
   function resetView() {
-    Object.assign(ctx, VIEW_DEFAULTS, { opinionDraft: {}, promptOpen: {} });
+    Object.assign(ctx, VIEW_DEFAULTS, { opinionDraft: {} });
   }
 
   function mount(container, options) {
     const first = !ctx || ctx.container !== container;
     if (ctx && ctx.tab !== options.tab) resetView();
-    ctx = { ...VIEW_DEFAULTS, opinionDraft: {}, promptOpen: {}, ...ctx, ...options, container };
+    ctx = { ...VIEW_DEFAULTS, opinionDraft: {}, ...ctx, ...options, container };
     if (first) bind(container);
     if (saveTab && saveTab !== ctx.tab) flushSave(); // 다른 영역으로 옮기면 미뤄 둔 저장을 바로 보낸다
     if (LIVE && !tabState().loaded) loadArea(ctx.tab);
@@ -837,6 +835,43 @@ window.__BUILD = window.__BUILD || {}; window.__BUILD.image = "2026-11-29.8";
     pendingConfirm = null;
     ctx.closeModal(confirmModal);
     if (run) run();
+  });
+
+  // ---------- 개별 프롬프트 팝업 ----------
+  // 비교 이미지의 실험안 이미지마다 적는 개별 프롬프트(선택). 칸이 좁아서 팝업에서 쓰고 '저장'을 눌러야 반영된다.
+  // 보기 전용 단계에서는 같은 팝업으로 내용만 보여준다.
+  const promptModal = document.getElementById("prompt-modal");
+  const promptText = document.getElementById("prompt-modal-text");
+  const promptSave = document.getElementById("prompt-modal-save");
+  let pendingPrompt = null; // { cmpId, letter }
+
+  function openOwnPrompt(v, c, letter) {
+    if (!c) return;
+    const editable = can.editDraft();
+    const text = (c.prompts || {})[letter] || "";
+    if (!editable && !text) return;
+    pendingPrompt = { cmpId: c.id, letter };
+    document.getElementById("prompt-modal-target").textContent = `비교 이미지 ${v.comparisons.indexOf(c) + 1} · V${v.no}-${letter}`;
+    document.getElementById("prompt-modal-desc").hidden = !editable;
+    promptText.value = text;
+    promptText.readOnly = !editable;
+    promptSave.hidden = !editable;
+    document.getElementById("prompt-modal-cancel").textContent = editable ? "취소" : "닫기";
+    ctx.openModal(promptModal);
+    if (editable) promptText.focus();
+  }
+
+  promptSave.addEventListener("click", () => {
+    const target = pendingPrompt;
+    pendingPrompt = null;
+    ctx.closeModal(promptModal);
+    const c = target && findCmp(target.cmpId);
+    if (!c || !can.editDraft()) return;
+    c.prompts = c.prompts || {};
+    if (promptText.value.trim()) c.prompts[target.letter] = promptText.value;
+    else delete c.prompts[target.letter]; // 비우고 저장하면 없는 것으로 본다
+    touch();
+    render();
   });
 
   // ---------- 토스트 ----------
@@ -1202,21 +1237,12 @@ window.__BUILD = window.__BUILD || {}; window.__BUILD.image = "2026-11-29.8";
               : "";
           vote = `<div class="cmp-slot__vote"><span class="cmp-slot__count"><b>${count}</b>표</span>${control}</div>`;
         }
-        // 개별 프롬프트 (선택): 버튼을 눌러야 펼쳐진다. 보기 전용일 때는 적힌 것이 있을 때만 버튼이 나온다
+        // 개별 프롬프트 (선택): 버튼을 누르면 팝업이 열린다. 보기 전용일 때는 적힌 것이 있을 때만 버튼이 나온다
         const ownText = (c.prompts || {})[e.letter] || "";
-        const ownOpen = !!ctx.promptOpen[`${c.id}:${e.letter}`];
         const own =
           editable || ownText
-            ? `<div class="cmp-slot__own">
-                 <button type="button" class="btn btn--outline btn--xs cmp-slot__own-btn${ownText ? " has-text" : ""}" data-action="toggle-own-prompt" data-cmp="${c.id}" data-exp="${e.letter}" aria-expanded="${ownOpen}"
-                   title="${editable ? "이 이미지에만 다른 프롬프트를 쓴 경우에 적습니다 (선택)" : "이 이미지에 쓴 개별 프롬프트 보기"}">개별 프롬프트<span class="cmp-slot__own-caret" aria-hidden="true">${ownOpen ? "▴" : "▾"}</span></button>
-                 ${
-                   ownOpen
-                     ? `<textarea class="input textarea cmp-slot__own-text" rows="3" data-pfield data-cmp="${c.id}" data-exp="${e.letter}" ${ro} aria-label="${id} 개별 프롬프트"
-                          ${editable ? `placeholder="이 이미지에만 다른 프롬프트를 썼다면 적어 주세요. (선택)"` : ""}>${esc(ownText)}</textarea>`
-                     : ""
-                 }
-               </div>`
+            ? `<button type="button" class="btn btn--outline btn--xs cmp-slot__own-btn${ownText ? " has-text" : ""}" data-action="open-own-prompt" data-cmp="${c.id}" data-exp="${e.letter}"
+                 title="${editable ? "이 이미지에만 다른 프롬프트를 쓴 경우에 적습니다 (선택)" : "이 이미지에 쓴 개별 프롬프트 보기"}">개별 프롬프트</button>`
             : "";
         const cls = ["cmp-slot", flag && !img ? "is-blocked" : "", voting && mine ? "is-voted" : ""].filter(Boolean).join(" ");
         return `
@@ -1800,17 +1826,6 @@ window.__BUILD = window.__BUILD || {}; window.__BUILD.image = "2026-11-29.8";
         ctx.opinionDraft[el.dataset.cmp] = el.value;
         return autoGrow(el);
       }
-      // 비교 이미지의 실험안별 개별 프롬프트 (선택): 입력 즉시 반영한다. 비우면 없는 것으로 본다
-      if (el.hasAttribute("data-pfield")) {
-        const c = findCmp(el.dataset.cmp);
-        if (!can.editDraft() || !c) return;
-        c.prompts = c.prompts || {};
-        if (el.value.trim()) c.prompts[el.dataset.exp] = el.value;
-        else delete c.prompts[el.dataset.exp];
-        touch();
-        el.closest(".cmp-slot__own").querySelector(".cmp-slot__own-btn").classList.toggle("has-text", !!el.value.trim());
-        return autoGrow(el);
-      }
       // 비교 이미지의 캐릭터·생성 프롬프트: 입력 즉시 반영한다
       if (el.dataset.cfield) {
         const c = findCmp(el.dataset.cmp);
@@ -2114,14 +2129,9 @@ window.__BUILD = window.__BUILD || {}; window.__BUILD.image = "2026-11-29.8";
           );
           break;
         }
-        case "toggle-own-prompt": {
-          const key = `${el.dataset.cmp}:${letter}`;
-          ctx.promptOpen[key] = !ctx.promptOpen[key];
-          render();
-          const text = ctx.container.querySelector(`[data-pfield][data-cmp="${el.dataset.cmp}"][data-exp="${letter}"]`);
-          if (text && !text.readOnly) text.focus({ preventScroll: true });
+        case "open-own-prompt":
+          openOwnPrompt(v, findCmp(el.dataset.cmp), letter);
           break;
-        }
         case "remove-cmp-img": {
           const c = findCmp(el.dataset.cmp);
           if (!can.editDraft() || !c) return;

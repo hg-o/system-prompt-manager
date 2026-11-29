@@ -305,7 +305,25 @@
     </div>
   </div>
 
-  <script>window.__BUILD = window.__BUILD || {}; window.__BUILD.index = "2026-11-29.8";</script>
+  <!-- 개별 프롬프트 (비교 이미지의 실험안 이미지마다, 선택) -->
+  <div class="modal" id="prompt-modal" role="dialog" aria-modal="true" aria-labelledby="prompt-modal-title" hidden>
+    <div class="modal__backdrop" data-close></div>
+    <div class="modal__panel modal__panel--prompt">
+      <button type="button" class="icon-btn modal__close" data-close aria-label="닫기">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12" /></svg>
+      </button>
+      <h2 class="modal__title" id="prompt-modal-title">개별 프롬프트</h2>
+      <p class="prompt-modal__target" id="prompt-modal-target"></p>
+      <p class="modal__desc" id="prompt-modal-desc">이 이미지에만 다른 프롬프트를 쓴 경우에 적습니다. 적지 않아도 됩니다.</p>
+      <textarea class="input textarea prompt-modal__text" id="prompt-modal-text" rows="14" aria-label="개별 프롬프트" placeholder="이 이미지를 만들 때 쓴 프롬프트를 적어 주세요."></textarea>
+      <div class="prompt-modal__actions">
+        <button type="button" class="btn btn--outline btn--sm" id="prompt-modal-cancel" data-close>취소</button>
+        <button type="button" class="btn btn--primary btn--sm" id="prompt-modal-save">저장</button>
+      </div>
+    </div>
+  </div>
+
+  <script>window.__BUILD = window.__BUILD || {}; window.__BUILD.index = "2026-11-29.9";</script>
   <?!= include('ImageScript'); ?>
   <?!= include('AppScript'); ?>
 </body>
