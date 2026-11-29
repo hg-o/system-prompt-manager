@@ -47,7 +47,8 @@
   ];
   const TABS = [
     { key: "feature", label: "Feature" },
-    { key: "byk", label: "BYK", subs: BYK_SUBS }, // 하위 항목이 있는 영역: 드롭다운에서 하나를 골라야 화면이 나온다
+    // singlePrompt: 실험안의 '프롬프트 형식'·'프롬프트 예시' 대신 '프롬프트' 입력창 하나만 쓴다
+    { key: "byk", label: "BYK", subs: BYK_SUBS, singlePrompt: true }, // 하위 항목이 있는 영역: 드롭다운에서 하나를 골라야 화면이 나온다
     { key: "gen-prompt", label: "Gen Prompt" },
   ];
   const LETTERS = "ABCDEFGHIJ".split(""); // 한 버전당 실험 최대 10개 (A~J)
@@ -86,7 +87,8 @@
     String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
   // ---------- 복제 ----------
-  // 실험안: { id, letter, title, purpose, format, example, saved: "temp"(임시저장) | "saved"(저장) }
+  // 실험안: { id, letter, title, purpose, format, example, prompt, saved: "temp"(임시저장) | "saved"(저장) }
+  //   Feature · Gen Prompt 는 format(프롬프트 형식)·example(프롬프트 예시)을, BYK 는 prompt(프롬프트) 하나만 쓴다
   // 이미지는 실험안이 아니라 비교 이미지(version.comparisons)에 실험안별로 붙는다
   const cloneExp = (e) => ({ ...e });
   const copyExp = (e, letter = e.letter) => ({ ...e, id: uid("exp"), letter, saved: "saved" });
@@ -437,15 +439,16 @@
   const sampleVote = (i, letter, at) => ({ letter, userId: VOTERS[i].id, name: VOTERS[i].name, at });
   const sampleOpinion = (i, text, at) => ({ userId: VOTERS[i].id, name: VOTERS[i].name, text: `[샘플] ${text}`, at });
 
-  function sampleExperiment(tabLabel, vNo, letter) {
+  function sampleExperiment(tabLabel, vNo, letter, singlePrompt) {
     const id = `V${vNo}-${letter}`;
     return {
       id: uid("exp"),
       letter,
       title: `[샘플] ${tabLabel} ${id} 실험`,
       purpose: `[샘플] ${id}에서 확인하려는 개선 목적을 적습니다.`,
-      format: `[샘플] ${id} 프롬프트 형식\n\n- 역할:\n- 입력:\n- 출력 형식:`,
-      example: `[샘플] ${id} 프롬프트 예시 전문이 여기에 들어갑니다.`,
+      format: singlePrompt ? "" : `[샘플] ${id} 프롬프트 형식\n\n- 역할:\n- 입력:\n- 출력 형식:`,
+      example: singlePrompt ? "" : `[샘플] ${id} 프롬프트 예시 전문이 여기에 들어갑니다.`,
+      prompt: singlePrompt ? `[샘플] ${id} 프롬프트 전문이 여기에 들어갑니다.\n\n- 역할:\n- 입력:\n- 출력 형식:` : "",
       saved: "saved",
     };
   }
@@ -464,9 +467,9 @@
     };
   }
 
-  function seed(tabLabel, hue) {
-    const v1a = sampleExperiment(tabLabel, 1, "A");
-    const v1b = sampleExperiment(tabLabel, 1, "B");
+  function seed(tabLabel, hue, singlePrompt) {
+    const v1a = sampleExperiment(tabLabel, 1, "A", singlePrompt);
+    const v1b = sampleExperiment(tabLabel, 1, "B", singlePrompt);
     const v1final = makeFinal(v1a);
     v1final.title = `[샘플] ${tabLabel} V1 최종본`;
     v1final.purpose = "[샘플] V1-A를 바탕으로 문구를 다듬은 최종본입니다.";
@@ -539,7 +542,7 @@
         confirmedAt: null,
         designs: [v2file, v2design], // 최신순
         mainDesign: v2design.id,
-        experiments: [sampleExperiment(tabLabel, 2, "A"), sampleExperiment(tabLabel, 2, "B"), sampleExperiment(tabLabel, 2, "C")],
+        experiments: ["A", "B", "C"].map((letter) => sampleExperiment(tabLabel, 2, letter, singlePrompt)),
         comparisons: [
           sampleComparison(
             2,
@@ -568,11 +571,13 @@
 
   // tabKey → { versions, selected: 버전 index | null(최신), view: 보고 있는 단계 | null(진행 단계), exp: 열어 본 실험 letter | null(전체보기) }
   // 데이터를 따로 가지는 단위: feature, gen-prompt, 그리고 BYK 의 하위 항목마다 하나 (키: "byk/INPUT_SAFETY_CHECK")
-  const AREAS = TABS.flatMap((t) => (t.subs ? t.subs.map((sub) => ({ key: `${t.key}/${sub}`, label: sub })) : [t]));
+  const AREAS = TABS.flatMap((t) => (t.subs ? t.subs.map((sub) => ({ key: `${t.key}/${sub}`, label: sub, singlePrompt: !!t.singlePrompt })) : [t]));
+  const AREA_BY_KEY = Object.fromEntries(AREAS.map((a) => [a.key, a]));
+  const usesSinglePrompt = () => !!AREA_BY_KEY[ctx.tab].singlePrompt;
   // 서버를 쓸 때는 화면에 들어갈 때 불러온다 (loaded: 불러왔는지, rev: 서버의 저장 번호, error: 불러오기 오류)
   const emptyArea = () => ({ versions: [], selected: null, view: null, exp: null, rev: 0, loaded: false, error: "" });
   const state = Object.fromEntries(
-    AREAS.map((t, i) => [t.key, LIVE ? emptyArea() : { versions: seed(t.label, 140 + i * 70), selected: null, view: null, exp: null }])
+    AREAS.map((t, i) => [t.key, LIVE ? emptyArea() : { versions: seed(t.label, 140 + i * 70, t.singlePrompt), selected: null, view: null, exp: null }])
   );
 
   // ---------- 화면 ----------
@@ -1098,8 +1103,12 @@
         </header>
         ${field({ label: "제목", key: "title", value: e.title, exp: e.letter, max: TITLE_MAX, single: true, editable })}
         ${field({ label: "개선 목적", key: "purpose", value: e.purpose, exp: e.letter, rows: 2, max: EXP_PURPOSE_MAX, editable })}
-        ${field({ label: "프롬프트 형식", key: "format", value: e.format, exp: e.letter, rows: 5, editable })}
-        ${field({ label: "프롬프트 예시", key: "example", value: e.example, exp: e.letter, rows: 5, editable })}
+        ${
+          usesSinglePrompt()
+            ? field({ label: "프롬프트", key: "prompt", value: e.prompt || "", exp: e.letter, rows: 10, editable })
+            : field({ label: "프롬프트 형식", key: "format", value: e.format, exp: e.letter, rows: 5, editable }) +
+              field({ label: "프롬프트 예시", key: "example", value: e.example, exp: e.letter, rows: 5, editable })
+        }
         ${footer}
       </article>`;
   }
@@ -1501,7 +1510,7 @@
       dirty: false,
       error: "",
       note: "",
-      data: { id: uid("exp"), letter: next, title: "", purpose: "", format: "", example: "", saved: null },
+      data: { id: uid("exp"), letter: next, title: "", purpose: "", format: "", example: "", prompt: "", saved: null },
     };
     render();
     ctx.container.querySelector(".exp-section").scrollIntoView({ block: "start" });

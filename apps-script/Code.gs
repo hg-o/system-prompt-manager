@@ -18,7 +18,7 @@ const FILE_FOLDER_ID = '1fIqCf20F-NU1eT7OnYY6yZpVYuYDhH7A';
 const IMAGE_FOLDER_ID = '1f2X-d1rG5I85hYI8r-YNuNzE3MNOdieq';
 const APP_NAME = 'Image Prompt Manager';
 // 지금 배포된 서버 코드의 버전. 로그인 화면 아래에 보인다 (새 코드가 반영됐는지 확인하는 용도). 서버 코드를 고칠 때마다 올린다
-const SERVER_VERSION = '2026-11-29.5';
+const SERVER_VERSION = '2026-11-29.6';
 
 const ROLES = ['Editor', 'Viewer']; // 권한 신청에서 고를 수 있는 권한
 const EDIT_ROLES = ['Editor', 'Admin']; // 내용을 고칠 수 있는 권한 (Admin 은 시트에 직접 적은 관리자 계정)
@@ -40,7 +40,7 @@ const DESIGN_EXT_RE = /\.(html?|pptx|pdf|docx?)$/i;
 const TABLES = {
   versions: ['id', 'tab', 'sub', 'no', 'status', 'created_at', 'updated_at', 'confirmed_at', 'main_design_id', 'final_experiment_id'],
   designs: ['id', 'version_id', 'sort_order', 'type', 'saved', 'created_at', 'file_name', 'file_url', 'title', 'purpose', 'body'],
-  experiments: ['id', 'version_id', 'letter', 'saved', 'source_experiment_id', 'title', 'purpose', 'format', 'example'],
+  experiments: ['id', 'version_id', 'letter', 'saved', 'source_experiment_id', 'title', 'purpose', 'format', 'example', 'prompt'],
   comparisons: ['id', 'version_id', 'no', 'character', 'prompt'],
   comparison_images: ['id', 'comparison_id', 'experiment_id', 'name', 'url'],
   votes: ['id', 'comparison_id', 'experiment_id', 'user_id', 'name', 'at'],
@@ -422,7 +422,7 @@ function buildVersions_(db, area) {
       const letterOf = {};
       exps.forEach(function (e) { letterOf[e.id] = e.letter; });
       const toExp = function (e) {
-        return { id: e.id, letter: e.letter, saved: e.saved || 'saved', title: e.title, purpose: e.purpose, format: e.format, example: e.example };
+        return { id: e.id, letter: e.letter, saved: e.saved || 'saved', title: e.title, purpose: e.purpose, format: e.format, example: e.example, prompt: e.prompt || '' };
       };
       const finalRow = exps.filter(function (e) { return e.letter === FINAL; })[0];
       const final = finalRow ? toExp(finalRow) : null;
@@ -551,13 +551,13 @@ function saveArea_(p) {
         expIds[LETTERS[n]] = id;
         next.experiments.push({
           id: id, version_id: versionId, letter: LETTERS[n], saved: e.saved === 'temp' ? 'temp' : 'saved', source_experiment_id: '',
-          title: str(e.title).slice(0, 100), purpose: str(e.purpose).slice(0, 500), format: str(e.format), example: str(e.example),
+          title: str(e.title).slice(0, 100), purpose: str(e.purpose).slice(0, 500), format: str(e.format), example: str(e.example), prompt: str(e.prompt),
         });
       });
       if (v.final && (status === 'done' || status === 'final')) {
         next.experiments.push({
           id: idOf(v.final.id, 'exp'), version_id: versionId, letter: FINAL, saved: 'saved', source_experiment_id: expIds[v.final.source] || '',
-          title: str(v.final.title).slice(0, 100), purpose: str(v.final.purpose).slice(0, 500), format: str(v.final.format), example: str(v.final.example),
+          title: str(v.final.title).slice(0, 100), purpose: str(v.final.purpose).slice(0, 500), format: str(v.final.format), example: str(v.final.example), prompt: str(v.final.prompt),
         });
       }
       const expIdSet = {};
