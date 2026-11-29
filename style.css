@@ -1297,3 +1297,20 @@ body.is-app .bg-blob { display: none; }
 .rte__body ul { margin: 0 0 8px; padding-left: 22px; list-style: disc; }
 .rte__body li { margin: 2px 0; }
 .rte__body hr { height: 0; margin: 16px 0; border: 0; border-top: 1px solid #cfd4db; }
+
+/* 본문 편집기: 표 */
+.rte__table-tools { display: inline-flex; align-items: center; gap: 4px; }
+.rte__table-tools[hidden] { display: none; }
+.rte__btn:disabled { opacity: .4; cursor: default; background: none; }
+.rte__body table { width: 100%; margin: 10px 0; border-collapse: collapse; table-layout: fixed; }
+.rte__body th, .rte__body td { min-width: 40px; padding: 8px 10px; border: 1px solid #cfd4db; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+.rte__body th { background: #f3f4f6; font-weight: 700; }
+
+/* 실험 설계안 세부 페이지 머리줄: 제목 · 임시 저장 표시 · 다운로드 */
+.design-form__head { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+.design-form__head .design-form__title { margin: 0; }
+.design-form__download { margin-left: auto; }
+.design-form__download svg { width: 15px; height: 15px; margin-right: 5px; }
+.design-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.design-title .design-link { min-width: 0; }
+.badge-temp--sm { flex: 0 0 auto; padding: 2px 8px; font-size: 11.5px; }
