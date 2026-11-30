@@ -37,6 +37,19 @@
   const LIVE = typeof google !== "undefined" && !!(google.script && google.script.run);
   let token = null;
 
+  // 이 창의 번호. 같은 사람이 창(기기)을 두 개 열어도 서버가 서로 다른 곳으로 구분해 수정 잠금을 건다.
+  // 새로고침해도 같은 창이면 같은 번호를 쓴다 (sessionStorage)
+  const SID = (() => {
+    const make = () => Math.random().toString(36).slice(2, 12) + Date.now().toString(36);
+    try {
+      let id = sessionStorage.getItem("ipm.sid");
+      if (!id) sessionStorage.setItem("ipm.sid", (id = make()));
+      return id;
+    } catch (e) {
+      return make();
+    }
+  })();
+
   function callServer(action, payload) {
     return new Promise((resolve, reject) => {
       google.script.run
@@ -50,7 +63,7 @@
   window.Backend = {
     live: LIVE,
     call(action, payload) {
-      return callServer(action, payload).then((data) => {
+      return callServer(action, Object.assign({}, payload, { sid: SID })).then((data) => {
         if (data && data.auth && currentUser) {
           logout();
           showFormError(loginError, data.message);

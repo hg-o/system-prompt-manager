@@ -1013,6 +1013,23 @@
     const l = (tabState().locks || []).find((x) => x.id === id && !x.mine);
     return l ? l.name : "";
   };
+  // 그 버전 안(실험 설계안, 실험안, Vn-Final, 비교 이미지)에서 다른 사람이 고치고 있으면 그 사람의 이름.
+  // 이럴 때는 버전 삭제, 단계 변경처럼 버전 전체에 영향을 주는 일을 막는다. only: "cmp" 면 비교 이미지만 본다
+  const busyIn = (v, only) => {
+    if (!v) return "";
+    const ids = only === "cmp" ? v.comparisons.map((c) => c.id) : [...v.designs, ...v.experiments, ...(v.final ? [v.final] : []), ...v.comparisons].map((x) => x.id);
+    for (const id of ids) if (lockedBy(id)) return lockedBy(id);
+    return "";
+  };
+  // 버전 전체에 영향을 주는 동작. 그 버전 안에서 누군가 수정 중이면 할 수 없다
+  const WHOLE_VERSION = {
+    "delete-version": "버전을 삭제할",
+    "go-back": "전단계로 돌아갈",
+    "confirm-candidates": "실험안 후보를 확정할",
+    "pick-start": "최종 선택을 할",
+    "pick-confirm": "최종 선택을 할",
+    "confirm-final": "최종 확정을 할",
+  };
   const lockBadge = (id) => {
     const name = lockedBy(id);
     return name ? `<span class="badge-lock">${LOCK}${esc(name)} 님이 수정 중</span>` : "";
@@ -2244,6 +2261,7 @@
   }
 
   function advance(v, next) {
+    Object.keys(held).forEach(release); // 단계가 바뀌면 고치던 칸의 잠금을 놓는다
     v.status = next;
     tabState().view = null;
     tabState().exp = null;
@@ -2620,6 +2638,14 @@
     });
     container.addEventListener("focusin", (e) => {
       if (e.target.closest("[data-rte]")) document.execCommand("defaultParagraphSeparator", false, "p");
+      // 바로 고치는 칸(비교 이미지, Vn-Final)은 칸에 들어가는 순간 잠금을 얻는다. 다른 사람이 먼저 잡고 있으면 들어가지 못한다
+      const el = e.target;
+      if (el.readOnly || el.disabled) return;
+      if (el.dataset.cfield && can.editDraft() && findCmp(el.dataset.cmp)) holdInline(el.dataset.cmp);
+      else if (el.dataset.field && el.dataset.exp === FINAL && can.editFinal()) {
+        const f = findExp(FINAL);
+        if (f) holdInline(f.id);
+      }
     });
 
     container.addEventListener("change", (e) => {
@@ -2670,6 +2696,15 @@
       if (!el || el.tagName === "SELECT" || el.tagName === "INPUT") return;
       const v = currentVersion();
       const letter = el.dataset.exp;
+
+      // 누군가 수정 중인 곳과 충돌하는 동작은 막는다 (서버도 같은 것을 확인한다)
+      const act = el.dataset.action;
+      if (WHOLE_VERSION[act] && busyIn(v)) {
+        return alertBox(`${busyIn(v)} 님이 V${v.no} 안에서 수정 중입니다.`, [`수정이 끝난 뒤에 ${WHOLE_VERSION[act]} 수 있습니다.`]);
+      }
+      if (act === "delete-exp" && busyIn(v, "cmp")) {
+        return alertBox(`${busyIn(v, "cmp")} 님이 비교 이미지를 수정 중입니다.`, ["실험안을 삭제하면 모든 비교 이미지에서 그 칸이 없어집니다. 수정이 끝난 뒤에 삭제할 수 있습니다."]);
+      }
 
       switch (el.dataset.action) {
         // ----- 버전 -----

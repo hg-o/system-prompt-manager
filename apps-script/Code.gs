@@ -22,7 +22,7 @@ const APP_NAME = 'Image Prompt Manager';
 const APP_URL = 'https://script.google.com/a/macros/webtoon.com/s/AKfycbyJc5ZgXd7Jk5FWyN-SM906j4S5nTmPe5Ev6bbNwc78QeNRk8Cf06eXIZKpbLXGiy8F/exec';
 // 배포 버전. 코드를 고칠 때마다 올린다. build_gas.py 가 이 값을 html 파일 네 개에도 찍어 넣고,
 // 화면(로그인 화면 아래, 사이드바 아래)은 다섯 파일의 버전이 모두 같은지 보여준다 (붙여 넣지 않은 파일을 찾는 용도).
-const SERVER_VERSION = '2026-11-30.8';
+const SERVER_VERSION = '2026-11-30.9';
 
 const ROLES = ['Editor', 'Viewer']; // 권한 신청에서 고를 수 있는 권한
 const EDIT_ROLES = ['Editor', 'Admin']; // 내용을 고칠 수 있는 권한. Admin 은 여기에 더해 최종 선택·최종 확정, 계정 권한 지정, BYK 항목 관리, 휴지통 비우기를 한다
@@ -93,6 +93,8 @@ function api(action, payload, token) {
     const tokenUser = verifyToken_(token);
     const user = tokenUser && currentUser_(tokenUser);
     if (!user) return { ok: false, auth: true, message: tokenUser ? '권한이 변경되었습니다. 다시 로그인해 주세요.' : '로그인이 만료되었습니다. 다시 로그인해 주세요.' };
+    // 화면(브라우저 창)마다 다른 번호. 같은 사람이 창 두 개를 열어도 서로 다른 곳에서 고치는 것으로 본다 (수정 잠금)
+    user.sid = String(payload.sid || '').slice(0, 40);
     const editor = EDIT_ROLES.indexOf(user.role) !== -1;
     const admin = user.role === 'Admin';
     const denied = { ok: false, message: '권한이 없습니다.' };
@@ -614,10 +616,27 @@ function lockOf_(id) {
     return null;
   }
 }
+// 내 잠금 = 같은 사람이 같은 창에서 건 잠금. 같은 사람이라도 다른 창(다른 기기)에서 건 잠금은 남의 잠금으로 본다
+const mine_ = function (l, user) { return l.u === user.id && (l.s || '') === (user.sid || ''); };
+const lockName_ = function (l, user) { return l.u === user.id ? l.n + '(다른 창)' : l.n; };
 const heldByOther_ = function (id, user) {
   const l = lockOf_(id);
-  return l && l.u !== user.id ? l : null;
+  if (!l || mine_(l, user)) return null;
+  return { u: l.u, n: lockName_(l, user), t: l.t, tab: l.tab };
 };
+
+/** 지금 남이 걸어 둔 잠금 전부 → { 대상 id: { n: 이름, tab } } */
+function othersLocks_(user) {
+  const all = PropertiesService.getScriptProperties().getProperties();
+  const out = {};
+  Object.keys(all).forEach(function (key) {
+    if (key.indexOf('lock:') !== 0) return;
+    let l = null;
+    try { l = JSON.parse(all[key]); } catch (e) { l = null; }
+    if (l && l.t > Date.now() && !mine_(l, user)) out[key.slice(5)] = { n: lockName_(l, user), tab: l.tab };
+  });
+  return out;
+}
 
 /** 그 영역에서 지금 걸려 있는 잠금 → [{ id, name, mine }]. 만료된 잠금은 지운다. */
 function locksOut_(tab, user) {
@@ -629,7 +648,7 @@ function locksOut_(tab, user) {
     let l = null;
     try { l = JSON.parse(all[key]); } catch (e) { l = null; }
     if (!l || !(l.t > Date.now())) return props.deleteProperty(key);
-    if (l.tab === tab) out.push({ id: key.slice(5), name: l.n, mine: l.u === user.id });
+    if (l.tab === tab) out.push({ id: key.slice(5), name: lockName_(l, user), mine: mine_(l, user) });
   });
   return out;
 }
@@ -643,7 +662,7 @@ function lock_(p, user) {
   try {
     const other = heldByOther_(p.id, user);
     if (other) return { ok: false, locked: true, name: other.n, message: other.n + ' 님이 수정 중입니다.' };
-    PropertiesService.getScriptProperties().setProperty('lock:' + p.id, JSON.stringify({ u: user.id, n: user.name, t: Date.now() + LOCK_MINUTES * 60000, tab: str_(p.tab) }));
+    PropertiesService.getScriptProperties().setProperty('lock:' + p.id, JSON.stringify({ u: user.id, s: user.sid || '', n: user.name, t: Date.now() + LOCK_MINUTES * 60000, tab: str_(p.tab) }));
     return { ok: true };
   } finally {
     lock.releaseLock();
@@ -655,7 +674,7 @@ function unlock_(p, user) {
   const props = PropertiesService.getScriptProperties();
   (Array.isArray(p.ids) ? p.ids : []).forEach(function (id) {
     const l = lockOf_(id);
-    if (l && l.u === user.id) props.deleteProperty('lock:' + id);
+    if (l && mine_(l, user)) props.deleteProperty('lock:' + id);
   });
   return { ok: true };
 }
@@ -713,9 +732,18 @@ function sync_(p, user) {
     const touched = {};
     const isNewVersion = {};
     const find = function (table, id) { return db[table].rows.filter(function (r) { return r.id === id && alive_(r) && verById[r.version_id]; })[0]; };
+    const others = othersLocks_(user);
     const lockedMsg = function (id) {
-      const l = heldByOther_(id, user);
+      const l = others[id];
       return l ? l.n + ' 님이 수정 중이어서 반영하지 못했습니다.' : '';
+    };
+    // 그 버전 안(실험 설계안, 실험안, Vn-Final, 비교 이미지)에서 남이 고치고 있는 것이 있으면 그 사람의 이름
+    const busyIn = function (versionId, tables) {
+      let name = '';
+      (tables || ['designs', 'experiments', 'comparisons']).forEach(function (t) {
+        db[t].rows.forEach(function (r) { if (!name && r.version_id === versionId && alive_(r) && others[r.id]) name = others[r.id].n; });
+      });
+      return name;
     };
     const trash = function (row, label) {
       row.deleted_at = stamp;
@@ -748,11 +776,15 @@ function sync_(p, user) {
       const to = STATUSES.indexOf(v.status) === -1 ? from : v.status;
       newStatus[v.id] = from;
       if (to === from) return;
+      // 그 버전 안에서 누군가 고치는 중이면 단계를 바꾸지 않는다 (실험 설계 → 실험안 작성은 아무것도 잠그지 않으므로 된다)
+      const busy = !(from === 'design' && to === 'draft') && busyIn(v.id) ? busyIn(v.id) + ' 님이 V' + row.no + ' 안에서 수정 중이어서 단계를 바꾸지 못했습니다.' : '';
       if (FORWARD[from] === to) {
         if ((to === 'done' || to === 'final') && !admin) return reject(to === 'done' ? '최종 선택은 Admin만 할 수 있습니다.' : '최종 확정은 Admin만 할 수 있습니다.');
         if (to === 'done' && !db.experiments.rows.some(function (e) { return e.id === v.finalExpId && e.version_id === v.id && alive_(e) && e.letter !== FINAL; })) return reject('최종안으로 고른 실험안을 찾을 수 없습니다.');
+        if (busy) return reject(busy);
         newStatus[v.id] = to;
       } else if (FORWARD[to] === from && from !== 'draft') {
+        if (busy) return reject(busy);
         newStatus[v.id] = to;
       } else reject('단계를 그렇게 바꿀 수 없습니다. 화면을 새로고침해 주세요.');
     });
@@ -768,6 +800,7 @@ function sync_(p, user) {
     list(rm.versions).forEach(function (id) {
       const v = verById[id];
       if (!v) return;
+      if (busyIn(id)) return reject(busyIn(id) + ' 님이 V' + v.no + ' 안에서 수정 중이어서 버전을 삭제하지 못했습니다.');
       trash(v, 'V' + v.no);
       delete verById[id];
     });
@@ -784,6 +817,8 @@ function sync_(p, user) {
       if (!e || e.letter === FINAL) return;
       if (!stageOk(e.version_id, ['draft'])) return reject(STAGE_MSG);
       if (lockedMsg(id)) return reject(lockedMsg(id));
+      // 실험안을 지우면 모든 비교 이미지에서 그 칸이 없어지므로, 누군가 비교 이미지를 고치는 중이면 지우지 않는다
+      if (busyIn(e.version_id, ['comparisons'])) return reject(busyIn(e.version_id, ['comparisons']) + ' 님이 비교 이미지를 수정 중이어서 실험안을 삭제하지 못했습니다.');
       trash(e, 'V' + verById[e.version_id].no + '-' + e.letter + (e.title ? ' · ' + e.title : ''));
       touched[e.version_id] = true;
     });
@@ -944,6 +979,11 @@ function sync_(p, user) {
       }
       row.status = to;
       touched[id] = true;
+      // 단계가 바뀌면 그 버전에 남아 있던 잠금(단계를 바꾼 사람이 방금까지 고치던 칸)을 푼다. 남겨 두면 다음 사람이 5분 동안 막힌다
+      const props = PropertiesService.getScriptProperties();
+      ['designs', 'experiments', 'comparisons'].forEach(function (t) {
+        db[t].rows.forEach(function (r) { if (r.version_id === id && lockOf_(r.id)) props.deleteProperty('lock:' + r.id); });
+      });
     });
     // 최종본 없이 실험완료가 된 버전이 생기지 않게 한다 (Final 을 만들지 못한 경우 되돌린다)
     Object.keys(verById).forEach(function (id) {
@@ -1083,6 +1123,13 @@ function listSubs_(user) {
   return subsOut_(subsTable_(), user);
 }
 
+/** 그 BYK 항목 안에서 남이 고치고 있는 것이 있으면 그 사람의 이름 */
+function busySub_(name, user) {
+  const others = othersLocks_(user);
+  const id = Object.keys(others).filter(function (k) { return others[k].tab === 'byk/' + name; })[0];
+  return id ? others[id].n : '';
+}
+
 /** payload: { op: "add" | "rename" | "delete" | "restore" | "purge", id, name } → 최신 항목 목록 */
 function editSub_(p, user) {
   const lock = LockService.getScriptLock();
@@ -1102,6 +1149,9 @@ function editSub_(p, user) {
       table.rows.push({ id: newId_('sub'), name: name, sort_order: String(last + 1), deleted_at: '', deleted_by: '' });
     } else if (!row) {
       throw fail_('항목을 찾을 수 없습니다. 화면을 새로고침해 주세요.');
+    } else if (p.op !== 'restore' && busySub_(row.name, user)) {
+      // 그 항목 안에서 누군가 고치는 중이면 이름을 바꾸거나 지우지 않는다
+      throw fail_(busySub_(row.name, user) + ' 님이 ' + row.name + ' 안에서 수정 중이어서 바꿀 수 없습니다.');
     } else if (p.op === 'rename') {
       checkName();
       if (name !== row.name) {
