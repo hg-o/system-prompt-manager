@@ -176,6 +176,11 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 6-6 6 6 6" /></svg>
         </button>
         <img class="image-modal__img" id="image-modal-img" alt="" />
+        <!-- 이미지를 올리지 않은 칸: 2:3 비율의 옅은 회색 칸에 '이미지 없음' -->
+        <div class="image-modal__empty" id="image-modal-empty" role="img" aria-label="이미지 없음" hidden>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18" /><path d="M20 15.5V6a2 2 0 0 0-2-2H8.5" /><path d="M4.6 4.6A2 2 0 0 0 4 6v12a2 2 0 0 0 2 2h12a2 2 0 0 0 1.4-.6" /><path d="m4 15 3.5-3.5 6.5 6.5" /><circle cx="15" cy="8.5" r="1.2" /></svg>
+          <span>이미지 없음</span>
+        </div>
         <button type="button" class="image-modal__nav image-modal__nav--next" id="image-modal-next" aria-label="직후 이미지" title="직후 이미지 (→)">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
         </button>
@@ -408,7 +413,7 @@
     </div>
   </div>
 
-  <script>window.__BUILD = window.__BUILD || {}; window.__BUILD.index = "2026-11-30.4";</script>
+  <script>window.__BUILD = window.__BUILD || {}; window.__BUILD.index = "2026-11-30.5";</script>
   <?!= include('ImageScript'); ?>
   <?!= include('AppScript'); ?>
 </body>

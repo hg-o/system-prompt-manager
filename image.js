@@ -1162,33 +1162,41 @@
   });
 
   // ---------- 이미지 크게 보기 ----------
-  // 이미지를 누르면 크게 보고, 좌우 화살표(버튼 또는 키보드 ← →)로 같은 비교 이미지 안의 앞·뒤 실험안 이미지로 넘어간다
+  // 이미지를 누르면 크게 보고, 좌우 화살표(버튼 또는 키보드 ← →)로 같은 비교 이미지 안의 앞·뒤 실험안 이미지로 넘어간다.
+  // 이미지를 올리지 않은 실험안의 칸은 건너뛰지 않고 '이미지 없음' 칸(2:3 비율, 옅은 회색)으로 보여준다
   const imageModal = document.getElementById("image-modal");
   const imageEl = document.getElementById("image-modal-img");
+  const imageEmpty = document.getElementById("image-modal-empty");
   const imagePrev = document.getElementById("image-modal-prev");
   const imageNext = document.getElementById("image-modal-next");
   let viewing = null; // { cmpId, letter }
 
-  // 그 비교 이미지에서 이미지가 올라가 있는 실험안 글자들 (실험안 순서대로)
-  const imageLetters = (v, c) => v.experiments.map((e) => e.letter).filter((l) => c.images[l]);
-
   function showImage(cmpId, letter) {
     const v = currentVersion();
     const c = v && findCmp(cmpId);
-    const img = c && c.images[letter];
-    if (!img) return false;
-    viewing = { cmpId, letter };
-    const letters = imageLetters(v, c);
+    const letters = c ? v.experiments.map((e) => e.letter) : []; // 그 비교 이미지의 칸 전부 (실험안 순서대로)
     const pos = letters.indexOf(letter);
-    imageEl.src = imgSrc(img.url);
-    if (driveAttr(img.url)) imageEl.dataset.drive = img.url;
-    else imageEl.removeAttribute("data-drive");
-    resolveFiles();
-    imageEl.alt = img.name;
+    if (pos === -1) return false;
+    viewing = { cmpId, letter };
+    const img = c.images[letter];
+    // 이미지가 없는 칸: 이미지 대신 '이미지 없음' 칸을 보여준다
+    imageEl.hidden = !img;
+    imageEmpty.hidden = !!img;
+    if (img) {
+      imageEl.src = imgSrc(img.url);
+      if (driveAttr(img.url)) imageEl.dataset.drive = img.url;
+      else imageEl.removeAttribute("data-drive");
+      resolveFiles();
+      imageEl.alt = img.name;
+    } else {
+      imageEl.removeAttribute("src");
+      imageEl.removeAttribute("data-drive");
+      imageEl.alt = "";
+    }
     const exp = v.experiments.find((e) => e.letter === letter);
     document.getElementById("image-modal-name").textContent = `비교 이미지 ${v.comparisons.indexOf(c) + 1} · V${v.no}-${letter}${exp && exp.title ? ` · ${exp.title}` : ""}`;
     document.getElementById("image-modal-count").textContent = letters.length > 1 ? `${pos + 1} / ${letters.length}` : "";
-    // 이미지가 하나뿐이면 화살표를 숨기고, 맨 앞·맨 뒤에서는 그쪽 화살표를 끈다
+    // 칸이 하나뿐이면 화살표를 숨기고, 맨 앞·맨 뒤에서는 그쪽 화살표를 끈다
     imagePrev.hidden = imageNext.hidden = letters.length < 2;
     imagePrev.disabled = pos <= 0;
     imageNext.disabled = pos >= letters.length - 1;
@@ -1201,7 +1209,7 @@
     const v = currentVersion();
     const c = v && findCmp(viewing.cmpId);
     if (!c) return;
-    const letters = imageLetters(v, c);
+    const letters = v.experiments.map((e) => e.letter);
     const next = letters[letters.indexOf(viewing.letter) + step];
     if (next) showImage(viewing.cmpId, next);
   }
