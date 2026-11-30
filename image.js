@@ -802,6 +802,7 @@
   let saveTab = null;
   let inFlight = 0;
   let saving = Promise.resolve();
+  let saveFailed = false; // 마지막 저장이 실패했는가 ('비교 이미지 저장' 버튼이 결과를 알릴 때 쓴다)
   const isSaving = () => !!saveTimer || inFlight > 0;
 
   // 비교할 때는 실험안 글자 대신 id 를 쓴다 (글자는 삭제·추가로 바뀐다)
@@ -904,10 +905,40 @@
           }
         );
       })
-      .catch((err) => toast((err && err.message) || "저장하지 못했습니다. 잠시 후 다시 시도해 주세요."))
+      .catch((err) => {
+        saveFailed = true;
+        toast((err && err.message) || "저장하지 못했습니다. 잠시 후 다시 시도해 주세요.");
+      })
       .then(() => {
         inFlight--;
       });
+  }
+
+  // '비교 이미지 저장' 버튼: 지금 화면에 적혀 있는 내용을 모아 보내기를 기다리지 않고 바로 서버로 보낸다.
+  // 비교 이미지는 입력할 때마다 자동 저장도 되지만, 이 버튼은 지금 이 순간의 내용을 확실히 저장하고 결과를 알려준다.
+  // 올리는 중인 이미지가 있으면 다 올라간 뒤에 저장한다
+  let saveAllWaiting = false;
+  function saveAllNow() {
+    if (!ctx || !can.editDraft() || saveAllWaiting) return;
+    if (uploading.size) {
+      saveAllWaiting = true;
+      toast("이미지를 올리는 중입니다. 다 올라가면 저장합니다.");
+      const tab = ctx.tab;
+      const check = () => {
+        if (uploading.size) return setTimeout(check, 300);
+        saveAllWaiting = false;
+        if (ctx && ctx.tab === tab) saveAllNow();
+      };
+      setTimeout(check, 300);
+      return;
+    }
+    if (!LIVE) return toast("저장되었습니다.");
+    saveFailed = false;
+    if (!saveTab) saveTab = ctx.tab; // 보낼 것이 없어 보여도 서버와 한 번 맞춰 본다
+    flushSave();
+    saving.then(() => {
+      if (!saveFailed) toast("저장되었습니다.");
+    });
   }
 
   // 다른 사람이 바꾼 내용과 수정 잠금을 주기적으로 받아 온다
@@ -1929,6 +1960,14 @@
         <p class="cmp-guide">${guide}</p>
         ${n ? `<div class="cmp-list">${v.comparisons.map((c, i) => comparisonCard(v, c, i, view, flag)).join("")}</div>` : `<div class="empty-state${flag ? " is-blocked" : ""}">${empty}</div>`}
         ${editable && n ? `<button type="button" class="cmp-add" data-action="add-cmp">+ 비교 이미지 추가</button>` : ""}
+        ${
+          editable && n
+            ? `<div class="float-save">
+                 <span class="float-save__note">비교 이미지 ${n}개</span>
+                 <button type="button" class="btn btn--primary btn--sm" data-action="save-cmp">비교 이미지 저장</button>
+               </div>`
+            : ""
+        }
       </section>`;
   }
 
@@ -2835,6 +2874,9 @@
         // ----- 비교 이미지 -----
         case "add-cmp":
           addComparison(v);
+          break;
+        case "save-cmp":
+          saveAllNow();
           break;
         case "delete-cmp": {
           const c = findCmp(el.dataset.cmp);

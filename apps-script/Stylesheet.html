@@ -1537,8 +1537,11 @@ body.is-app .bg-blob { display: none; }
 }
 .image-modal__empty svg { width: 56px; height: 56px; }
 
-/* 실험안 작성: 임시저장·저장 버튼 상자가 화면 오른쪽 아래에 고정되어 스크롤해도 항상 보인다 */
-.exp__footer {
+/* 실험안 작성의 임시저장·저장 상자, 전체보기의 '비교 이미지 저장' 상자: 화면 오른쪽 아래에 고정되어 스크롤해도 항상 보인다 */
+.float-save { display: flex; align-items: center; gap: 10px; }
+.float-save__note { font-size: 13px; color: var(--muted); white-space: nowrap; }
+.float-save .btn { flex: 0 0 auto; white-space: nowrap; }
+.exp__footer, .float-save {
   position: fixed;
   right: max(28px, calc((100vw - 220px - 1120px) / 2 + 28px));
   bottom: 20px;
@@ -1555,8 +1558,8 @@ body.is-app .bg-blob { display: none; }
 .exp__footer .exp__note:empty { display: none; }
 .exp__footer .btn { flex: 0 0 auto; white-space: nowrap; }
 @media (max-width: 760px) {
-  .exp__footer { right: 16px; bottom: 16px; flex-wrap: nowrap; }
+  .exp__footer, .float-save { right: 16px; bottom: 16px; flex-wrap: nowrap; }
 }
 
-:root { --build: "2026-11-30.7"; }
+:root { --build: "2026-11-30.8"; }
 </style>
