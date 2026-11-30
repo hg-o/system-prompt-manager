@@ -22,7 +22,7 @@ const APP_NAME = 'Image Prompt Manager';
 const APP_URL = 'https://script.google.com/a/macros/webtoon.com/s/AKfycbyJc5ZgXd7Jk5FWyN-SM906j4S5nTmPe5Ev6bbNwc78QeNRk8Cf06eXIZKpbLXGiy8F/exec';
 // 배포 버전. 코드를 고칠 때마다 올린다. build_gas.py 가 이 값을 html 파일 네 개에도 찍어 넣고,
 // 화면(로그인 화면 아래, 사이드바 아래)은 다섯 파일의 버전이 모두 같은지 보여준다 (붙여 넣지 않은 파일을 찾는 용도).
-const SERVER_VERSION = '2026-11-30.10';
+const SERVER_VERSION = '2026-11-30.11';
 
 const ROLES = ['Editor', 'Viewer']; // 권한 신청에서 고를 수 있는 권한
 const EDIT_ROLES = ['Editor', 'Admin']; // 내용을 고칠 수 있는 권한. Admin 은 여기에 더해 최종 선택·최종 확정, 계정 권한 지정, BYK 항목 관리, 휴지통 비우기를 한다
@@ -605,53 +605,58 @@ function poll_(p, user) {
 
 // ---------- 수정 잠금 ----------
 // 누군가 고치고 있는 대상(실험안, 직접 작성 설계안, 비교 이미지, Vn-Final)은 다른 사람이 고칠 수 없다.
-// 스크립트 속성 lock:<대상 id> = { u: 아이디, n: 이름, t: 만료 시각, tab }. 화면이 이어 가지 않으면 LOCK_SECONDS 뒤에 풀린다.
+// 스크립트 속성 lock:<대상 id> = { u: 아이디, s: 창 번호, n: 이름, t: 만료 시각, tab }. 화면이 이어 가지 않으면 LOCK_SECONDS 뒤에 풀린다.
 // 만료된 기록은 바로 지우지 않고 '마지막으로 잡았던 창'의 기록으로 남겨 둔다: 그 사이 아무도 잡지 않았으면 같은 창이 이어 갈 수 있다(renew).
 // 같은 사람이 다른 창에서 들어오면 잠금을 넘겨받는다(예: 창을 닫고 다시 들어온 경우). 넘겨준 창은 이어 가기에 실패해 수정 화면이 닫힌다.
-function lockOf_(id) {
-  const raw = PropertiesService.getScriptProperties().getProperty('lock:' + id);
-  if (!raw) return null;
+const LOCK_PREFIX = 'lock:';
+const LOCK_RECORD_MS = 24 * 60 * 60 * 1000; // 만료된 기록을 남겨 두는 시간
+
+function parseLock_(raw) {
   try {
-    const l = JSON.parse(raw);
-    return l && l.t > Date.now() ? l : null;
+    return (raw && JSON.parse(raw)) || null;
   } catch (e) {
     return null;
   }
 }
+const active_ = function (l) { return !!l && l.t > Date.now(); };
 // 내 잠금 = 같은 사람이 같은 창에서 건 잠금. 같은 사람이라도 다른 창(다른 기기)에서 건 잠금은 남의 잠금으로 본다
 const mine_ = function (l, user) { return l.u === user.id && (l.s || '') === (user.sid || ''); };
 const lockName_ = function (l, user) { return l.u === user.id ? l.n + '(다른 창)' : l.n; };
-const heldByOther_ = function (id, user) {
-  const l = lockOf_(id);
-  if (!l || mine_(l, user)) return null;
-  return { u: l.u, n: lockName_(l, user), t: l.t, tab: l.tab };
-};
+
+/** 그 대상에 지금 걸려 있는 잠금 (만료됐으면 null) */
+function lockOf_(id) {
+  const l = parseLock_(PropertiesService.getScriptProperties().getProperty(LOCK_PREFIX + id));
+  return active_(l) ? l : null;
+}
+
+/** 저장된 잠금 기록 전부 → [{ id, key, lock(읽지 못하면 null) }] */
+function lockRecords_(props) {
+  const all = props.getProperties();
+  return Object.keys(all)
+    .filter(function (key) { return key.indexOf(LOCK_PREFIX) === 0; })
+    .map(function (key) { return { id: key.slice(LOCK_PREFIX.length), key: key, lock: parseLock_(all[key]) }; });
+}
 
 /** 지금 남이 걸어 둔 잠금 전부 → { 대상 id: { n: 이름, tab } } */
 function othersLocks_(user) {
-  const all = PropertiesService.getScriptProperties().getProperties();
   const out = {};
-  Object.keys(all).forEach(function (key) {
-    if (key.indexOf('lock:') !== 0) return;
-    let l = null;
-    try { l = JSON.parse(all[key]); } catch (e) { l = null; }
-    if (l && l.t > Date.now() && !mine_(l, user)) out[key.slice(5)] = { n: lockName_(l, user), tab: l.tab };
+  lockRecords_(PropertiesService.getScriptProperties()).forEach(function (r) {
+    if (active_(r.lock) && !mine_(r.lock, user)) out[r.id] = { n: lockName_(r.lock, user), tab: r.lock.tab };
   });
   return out;
 }
 
-/** 그 영역에서 지금 걸려 있는 잠금 → [{ id, name, mine }]. 만료된 지 하루가 넘은 기록은 지운다. */
+/**
+ * 그 영역에서 지금 걸려 있는 잠금 → [{ id, name, mine, self }]. 만료된 지 하루가 넘은 기록은 지운다.
+ * mine: 이 창이 건 잠금. self: 같은 사람이 건 잠금(다른 창 포함. 들어가면 넘겨받을 수 있다)
+ */
 function locksOut_(tab, user) {
   const props = PropertiesService.getScriptProperties();
-  const all = props.getProperties();
   const out = [];
-  Object.keys(all).forEach(function (key) {
-    if (key.indexOf('lock:') !== 0) return;
-    let l = null;
-    try { l = JSON.parse(all[key]); } catch (e) { l = null; }
-    if (!l || !(l.t > Date.now() - 86400000)) return props.deleteProperty(key);
-    if (!(l.t > Date.now())) return;
-    if (l.tab === tab) out.push({ id: key.slice(5), name: lockName_(l, user), mine: mine_(l, user), self: l.u === user.id }); // self: 같은 사람(다른 창 포함). 들어가면 넘겨받을 수 있다
+  lockRecords_(props).forEach(function (r) {
+    const l = r.lock;
+    if (!l || !(l.t > Date.now() - LOCK_RECORD_MS)) return props.deleteProperty(r.key);
+    if (active_(l) && l.tab === tab) out.push({ id: r.id, name: lockName_(l, user), mine: mine_(l, user), self: l.u === user.id });
   });
   return out;
 }
@@ -668,26 +673,25 @@ function lock_(p, user) {
   lock.waitLock(20000);
   try {
     const props = PropertiesService.getScriptProperties();
-    let last = null;
-    try { last = JSON.parse(props.getProperty('lock:' + p.id) || 'null'); } catch (e) { last = null; }
+    const last = parseLock_(props.getProperty(LOCK_PREFIX + p.id)); // 만료된 기록도 본다
     if (p.renew) {
       if (!last || !mine_(last, user)) return { ok: false, lost: true, message: '다른 곳에서 수정이 시작되어 이 화면에서는 이어서 수정할 수 없습니다. 최신 내용을 다시 불러옵니다.' };
-    } else if (last && last.t > Date.now() && last.u !== user.id) {
+    } else if (active_(last) && last.u !== user.id) {
       return { ok: false, locked: true, name: last.n, message: last.n + ' 님이 수정 중입니다.' };
     }
-    props.setProperty('lock:' + p.id, JSON.stringify({ u: user.id, s: user.sid || '', n: user.name, t: Date.now() + LOCK_SECONDS * 1000, tab: str_(p.tab) }));
+    props.setProperty(LOCK_PREFIX + p.id, JSON.stringify({ u: user.id, s: user.sid || '', n: user.name, t: Date.now() + LOCK_SECONDS * 1000, tab: str_(p.tab) }));
     return { ok: true };
   } finally {
     lock.releaseLock();
   }
 }
 
-/** 내가 건 잠금을 푼다. payload: { ids: [..] } */
+/** 이 창이 건 잠금을 푼다. payload: { ids: [..] } */
 function unlock_(p, user) {
   const props = PropertiesService.getScriptProperties();
   (Array.isArray(p.ids) ? p.ids : []).forEach(function (id) {
     const l = lockOf_(id);
-    if (l && mine_(l, user)) props.deleteProperty('lock:' + id);
+    if (l && mine_(l, user)) props.deleteProperty(LOCK_PREFIX + id);
   });
   return { ok: true };
 }
@@ -790,7 +794,8 @@ function sync_(p, user) {
       newStatus[v.id] = from;
       if (to === from) return;
       // 그 버전 안에서 누군가 고치는 중이면 단계를 바꾸지 않는다 (실험 설계 → 실험안 작성은 아무것도 잠그지 않으므로 된다)
-      const busy = !(from === 'design' && to === 'draft') && busyIn(v.id) ? busyIn(v.id) + ' 님이 V' + row.no + ' 안에서 수정 중이어서 단계를 바꾸지 못했습니다.' : '';
+      const editing = from === 'design' && to === 'draft' ? '' : busyIn(v.id);
+      const busy = editing ? editing + ' 님이 V' + row.no + ' 안에서 수정 중이어서 단계를 바꾸지 못했습니다.' : '';
       if (FORWARD[from] === to) {
         if ((to === 'done' || to === 'final') && !admin) return reject(to === 'done' ? '최종 선택은 Admin만 할 수 있습니다.' : '최종 확정은 Admin만 할 수 있습니다.');
         if (to === 'done' && !db.experiments.rows.some(function (e) { return e.id === v.finalExpId && e.version_id === v.id && alive_(e) && e.letter !== FINAL; })) return reject('최종안으로 고른 실험안을 찾을 수 없습니다.');
@@ -813,7 +818,8 @@ function sync_(p, user) {
     list(rm.versions).forEach(function (id) {
       const v = verById[id];
       if (!v) return;
-      if (busyIn(id)) return reject(busyIn(id) + ' 님이 V' + v.no + ' 안에서 수정 중이어서 버전을 삭제하지 못했습니다.');
+      const editing = busyIn(id);
+      if (editing) return reject(editing + ' 님이 V' + v.no + ' 안에서 수정 중이어서 버전을 삭제하지 못했습니다.');
       trash(v, 'V' + v.no);
       delete verById[id];
     });
@@ -831,7 +837,8 @@ function sync_(p, user) {
       if (!stageOk(e.version_id, ['draft'])) return reject(STAGE_MSG);
       if (lockedMsg(id)) return reject(lockedMsg(id));
       // 실험안을 지우면 모든 비교 이미지에서 그 칸이 없어지므로, 누군가 비교 이미지를 고치는 중이면 지우지 않는다
-      if (busyIn(e.version_id, ['comparisons'])) return reject(busyIn(e.version_id, ['comparisons']) + ' 님이 비교 이미지를 수정 중이어서 실험안을 삭제하지 못했습니다.');
+      const editing = busyIn(e.version_id, ['comparisons']);
+      if (editing) return reject(editing + ' 님이 비교 이미지를 수정 중이어서 실험안을 삭제하지 못했습니다.');
       trash(e, 'V' + verById[e.version_id].no + '-' + e.letter + (e.title ? ' · ' + e.title : ''));
       touched[e.version_id] = true;
     });
@@ -995,7 +1002,7 @@ function sync_(p, user) {
       // 단계가 바뀌면 그 버전에 남아 있던 잠금(단계를 바꾼 사람이 방금까지 고치던 칸)을 푼다. 남겨 두면 다음 사람이 5분 동안 막힌다
       const props = PropertiesService.getScriptProperties();
       ['designs', 'experiments', 'comparisons'].forEach(function (t) {
-        db[t].rows.forEach(function (r) { if (r.version_id === id && lockOf_(r.id)) props.deleteProperty('lock:' + r.id); });
+        db[t].rows.forEach(function (r) { if (r.version_id === id && lockOf_(r.id)) props.deleteProperty(LOCK_PREFIX + r.id); });
       });
     });
     // 최종본 없이 실험완료가 된 버전이 생기지 않게 한다 (Final 을 만들지 못한 경우 되돌린다)

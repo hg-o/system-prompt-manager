@@ -1,5 +1,5 @@
 <script>
-window.__BUILD = window.__BUILD || {}; window.__BUILD.image = "2026-11-30.10";
+window.__BUILD = window.__BUILD || {}; window.__BUILD.image = "2026-11-30.11";
 // Feature / BYK / Gen Prompt 화면: 영역별 프롬프트 버전과 실험 관리 (프로토타입)
 // 세 영역은 같은 화면을 쓰고 데이터만 따로 가진다. 사이드바와 Home 의 버튼으로 오간다 (코드에서는 영역을 tab 이라 부른다).
 // BYK 는 하위 항목(BYK_SUBS)으로 나뉘고, 항목마다 같은 화면을 쓰며 데이터를 따로 가진다 (tab 값: "byk/항목"). 항목 드롭다운과 항목 관리는 app.js 가 그린다.
@@ -706,7 +706,7 @@ window.__BUILD = window.__BUILD || {}; window.__BUILD.image = "2026-11-30.10";
   function leave() {
     if (!ctx) return;
     dropDrafts();
-    Object.keys(held).forEach(release);
+    releaseAll();
     tabState().exp = null;
   }
 
@@ -1007,26 +1007,33 @@ window.__BUILD = window.__BUILD || {}; window.__BUILD.image = "2026-11-30.10";
 
   // ---------- 수정 잠금 ----------
   // 누군가 고치고 있는 대상(실험안, 직접 작성 설계안, 비교 이미지, Vn-Final)은 다른 사람이 들어가거나 고칠 수 없다.
-  //   수정 페이지(실험안, 설계안): 들어갈 때 잠금을 얻고(withLock), 머무는 동안 이어 가고, 나올 때 푼다(release)
-  //   바로 고치는 칸(비교 이미지, Vn-Final): 고치기 시작하면 잠금을 얻고(holdInline), 한동안 손대지 않으면 푼다
-  // 서버는 화면이 이어 가지 않는 잠금을 5분 뒤에 푼다. 시연용(정적 사이트)에서는 잠금이 없다.
-  const held = {}; // 대상 id → { tab, at(얻은 시각), page(수정 페이지 잠금), timer }
-  const INLINE_IDLE_MS = 30000;
+  //   수정 페이지(실험안, 설계안): 들어갈 때 잠금을 얻고(withLock), 머무는 동안 이어 가고(heartbeat), 나올 때 푼다(release)
+  //   바로 고치는 칸(비교 이미지, Vn-Final): 칸에 들어가면 잠금을 얻고(holdInline), 나오면 저장을 보낸 뒤 바로 푼다(settle)
+  // 서버는 화면이 이어 가지 않는 잠금을 75초 뒤에 푼다(Code.gs 의 LOCK_SECONDS). 시연용(정적 사이트)에서는 잠금이 없다.
+
+  // --- 다른 사람의 잠금 (서버가 알려 준 목록: tabState().locks = [{ id, name, mine, self }]) ---
   // 다른 사람이 수정 중이면 그 사람의 이름. 같은 사람이 다른 창에서 잡아 둔 것(self)은 들어가면 넘겨받을 수 있으므로 막지 않는다.
   // withSelf: 같은 사람의 다른 창도 포함한다 (버전 삭제·단계 변경처럼 그 창의 수정과 충돌하는 동작을 막을 때)
   const lockedBy = (id, withSelf) => {
     const l = (tabState().locks || []).find((x) => x.id === id && !x.mine && (withSelf || !x.self));
     return l ? l.name : "";
   };
+  const lockBadge = (id) => {
+    const name = lockedBy(id);
+    return name ? `<span class="badge-lock">${LOCK}${esc(name)} 님이 수정 중</span>` : "";
+  };
   // 그 버전 안(실험 설계안, 실험안, Vn-Final, 비교 이미지)에서 다른 사람이 고치고 있으면 그 사람의 이름.
   // 이럴 때는 버전 삭제, 단계 변경처럼 버전 전체에 영향을 주는 일을 막는다. only: "cmp" 면 비교 이미지만 본다
   const busyIn = (v, only) => {
     if (!v) return "";
-    const ids = only === "cmp" ? v.comparisons.map((c) => c.id) : [...v.designs, ...v.experiments, ...(v.final ? [v.final] : []), ...v.comparisons].map((x) => x.id);
-    for (const id of ids) if (lockedBy(id, true)) return lockedBy(id, true);
+    const items = only === "cmp" ? v.comparisons : [...v.designs, ...v.experiments, ...(v.final ? [v.final] : []), ...v.comparisons];
+    for (const item of items) {
+      const name = lockedBy(item.id, true);
+      if (name) return name;
+    }
     return "";
   };
-  // 버전 전체에 영향을 주는 동작. 그 버전 안에서 누군가 수정 중이면 할 수 없다
+  // 버전 전체에 영향을 주는 동작 → 경고 문구. 그 버전 안에서 누군가 수정 중이면 할 수 없다
   const WHOLE_VERSION = {
     "delete-version": "버전을 삭제할",
     "go-back": "전단계로 돌아갈",
@@ -1035,18 +1042,30 @@ window.__BUILD = window.__BUILD || {}; window.__BUILD.image = "2026-11-30.10";
     "pick-confirm": "최종 선택을 할",
     "confirm-final": "최종 확정을 할",
   };
-  const lockBadge = (id) => {
-    const name = lockedBy(id);
-    return name ? `<span class="badge-lock">${LOCK}${esc(name)} 님이 수정 중</span>` : "";
-  };
 
+  // --- 이 창이 잡고 있는 잠금 ---
+  const held = {}; // 대상 id → { tab, page(수정 페이지 잠금), timer(바로 고치는 칸: 손대지 않으면 푸는 타이머) }
+  const INLINE_IDLE_MS = 30000;
+  const HEARTBEAT_MS = 20000;
+  const askLock = (tab, id, renew) => server("lock", renew ? { tab, id, renew: true } : { tab, id });
+  const askUnlock = (tab, ids) => server("unlock", { tab, ids });
+  // 잡고 있다는 기록만 지운다 (서버에는 알리지 않는다) → 지운 기록
+  function forget(id) {
+    const h = held[id];
+    if (!h) return null;
+    clearTimeout(h.timer);
+    delete held[id];
+    return h;
+  }
+
+  // 수정 페이지에 들어간다: 잠금을 얻으면 enter 를 부르고, 다른 사람이 수정 중이면 안내만 한다
   function withLock(id, enter) {
     if (!LIVE) return enter();
     const tab = ctx.tab;
-    server("lock", { tab, id })
+    askLock(tab, id)
       .then((data) => {
         if (!ctx || ctx.tab !== tab) {
-          if (data.ok) server("unlock", { tab, ids: [id] }).catch(() => {});
+          if (data.ok) askUnlock(tab, [id]).catch(() => {}); // 기다리는 사이 다른 영역으로 옮겼다
           return;
         }
         if (!data.ok) {
@@ -1058,7 +1077,7 @@ window.__BUILD = window.__BUILD || {}; window.__BUILD.image = "2026-11-30.10";
           }
           return;
         }
-        held[id] = { tab, at: Date.now(), page: true };
+        held[id] = { tab, page: true };
         enter();
       })
       .catch((err) => toast((err && err.message) || "서버에 연결하지 못했습니다."));
@@ -1067,10 +1086,11 @@ window.__BUILD = window.__BUILD || {}; window.__BUILD.image = "2026-11-30.10";
   // 방금 만든 것(새 실험안, 새 설계안)을 계속 고치는 동안 잠가 둔다
   function holdPage(id) {
     if (!LIVE || held[id]) return;
-    held[id] = { tab: ctx.tab, at: Date.now(), page: true };
-    server("lock", { tab: ctx.tab, id }).catch(() => {});
+    held[id] = { tab: ctx.tab, page: true };
+    askLock(ctx.tab, id).catch(() => {});
   }
 
+  // 바로 고치는 칸: 잠금을 얻는다. 이미 잡고 있으면 '손대지 않으면 푸는 타이머'만 다시 맞춘다
   function holdInline(id) {
     if (!LIVE) return;
     const tab = ctx.tab;
@@ -1078,24 +1098,43 @@ window.__BUILD = window.__BUILD || {}; window.__BUILD.image = "2026-11-30.10";
     if (h) clearTimeout(h.timer);
     const timer = setTimeout(() => release(id), INLINE_IDLE_MS);
     if (h) {
-      h.timer = timer; // 이미 잡고 있다 (이어 가기는 heartbeat 가 한다)
+      h.timer = timer;
       return;
     }
-    held[id] = { tab, at: Date.now(), timer };
-    server("lock", { tab, id })
+    held[id] = { tab, timer };
+    askLock(tab, id)
       .then((data) => {
         if (!data.ok && data.locked) lostLock(id, data.message); // 다른 사람이 먼저 고치고 있었다
       })
       .catch(() => {});
   }
 
+  // 잠금을 푼다. 아직 보내지 않은 저장이 있으면 먼저 보낸 뒤에 푼다
+  function release(id) {
+    const h = forget(id);
+    if (!h || !LIVE) return;
+    if (saveTab === h.tab) flushSave();
+    saving = saving.then(() => askUnlock(h.tab, [id])).catch(() => {});
+  }
+  const releaseAll = () => Object.keys(held).forEach(release);
+
+  // 바로 고치는 칸: 지금 그 안에서 글을 쓰고 있지 않고 올리는 이미지도 없으면, 저장을 보낸 뒤 바로 잠금을 푼다
+  function settle(id) {
+    const h = held[id];
+    if (!h || h.page) return;
+    const a = document.activeElement;
+    const inside = a && a !== document.body && ((a.dataset.cmp === id && a.dataset.cfield) || (a.dataset.exp === FINAL && a.dataset.field && (findExp(FINAL) || {}).id === id));
+    const busyUpload = [...uploading].some((key) => key.startsWith(id + ":"));
+    const modal = !!document.querySelector(".modal:not([hidden])");
+    if (!inside && !busyUpload && !modal) release(id);
+  }
+  const settleAll = () => Object.keys(held).forEach(settle);
+
   // 잠금을 잃었다(다른 사람이 먼저 잡고 있었거나, 그 사이 다른 창에서 수정이 시작됐다):
   // 이 화면에서 고치던 것을 버리고 최신 내용을 다시 받는다. 서버도 이 창의 저장을 거절하므로 내용이 덮어써지지 않는다
   function lostLock(id, message) {
-    const h = held[id];
+    const h = forget(id);
     if (!h) return;
-    clearTimeout(h.timer);
-    delete held[id];
     if (saveTab === h.tab) {
       clearTimeout(saveTimer);
       saveTimer = null;
@@ -1108,29 +1147,17 @@ window.__BUILD = window.__BUILD || {}; window.__BUILD.image = "2026-11-30.10";
     loadArea(h.tab);
   }
 
-  // 바로 고치는 칸(비교 이미지, Vn-Final): 지금 그 안에서 글을 쓰고 있지 않고 올리는 이미지도 없으면, 저장을 보낸 뒤 바로 잠금을 푼다
-  function settle(id) {
-    const h = held[id];
-    if (!h || h.page) return;
-    const a = document.activeElement;
-    const inside = a && a !== document.body && ((a.dataset.cmp === id && a.dataset.cfield) || (a.dataset.exp === FINAL && a.dataset.field && (findExp(FINAL) || {}).id === id));
-    const busyUpload = [...uploading].some((key) => key.startsWith(id + ":"));
-    const modal = !!document.querySelector(".modal:not([hidden])");
-    if (!inside && !busyUpload && !modal) release(id);
-  }
-  const settleAll = () => Object.keys(held).forEach(settle);
-
   // 잡고 있는 잠금을 20초마다 이어 간다. 이어 가지 못하면(다른 곳에서 수정이 시작됨) 수정 화면을 닫는다
-  const HEARTBEAT_MS = 20000;
   function heartbeat() {
     Object.keys(held).forEach((id) => {
-      server("lock", { tab: held[id].tab, id, renew: true })
+      askLock(held[id].tab, id, true)
         .then((data) => {
           if (!data.ok && (data.lost || data.locked)) lostLock(id, data.message);
         })
         .catch(() => {});
     });
   }
+
   // 창을 닫거나 다른 주소로 떠날 때: 보내지 않은 저장을 보내고 잠금을 모두 푼다.
   // (브라우저가 닫히는 중의 요청을 버릴 수도 있다. 그때는 이어 가기가 끊겨 LOCK_SECONDS 뒤에 서버가 푼다)
   function unlockOnClose() {
@@ -1138,28 +1165,15 @@ window.__BUILD = window.__BUILD || {}; window.__BUILD.image = "2026-11-30.10";
     if (!LIVE || !ids.length) return;
     flushSave();
     const tab = held[ids[0]].tab;
-    ids.forEach((id) => {
-      clearTimeout(held[id].timer);
-      delete held[id];
-    });
-    server("unlock", { tab, ids }).catch(() => {});
+    ids.forEach(forget);
+    askUnlock(tab, ids).catch(() => {});
   }
+
   if (LIVE) {
+    setInterval(heartbeat, HEARTBEAT_MS);
     window.addEventListener("pagehide", unlockOnClose);
     window.addEventListener("beforeunload", unlockOnClose);
   }
-
-  // 잠금을 푼다. 아직 보내지 않은 저장이 있으면 먼저 보낸 뒤에 푼다
-  function release(id) {
-    const h = held[id];
-    if (!h) return;
-    clearTimeout(h.timer);
-    delete held[id];
-    if (!LIVE) return;
-    if (saveTab === h.tab) flushSave();
-    saving = saving.then(() => server("unlock", { tab: h.tab, ids: [id] })).catch(() => {});
-  }
-  if (LIVE) setInterval(heartbeat, HEARTBEAT_MS);
 
   // 파일 올리기 → { name, url }. 서버를 쓸 때는 Drive 폴더에 올리고 url 은 "drive:<파일 ID>" 가 된다
   const fileCache = {}; // "drive:<ID>" → 화면에서 바로 쓸 수 있는 blob 주소
@@ -1219,7 +1233,7 @@ window.__BUILD = window.__BUILD || {}; window.__BUILD.image = "2026-11-30.10";
   // 로그아웃하면 수정 잠금을 풀고 불러온 내용을 버린다 (다시 로그인하면 새로 불러온다)
   function reset() {
     if (ctx) resetView();
-    Object.keys(held).forEach(release);
+    releaseAll();
     if (ctx) ctx.user = null;
     if (!LIVE) return;
     flushSave();
@@ -2312,7 +2326,7 @@ window.__BUILD = window.__BUILD || {}; window.__BUILD.image = "2026-11-30.10";
   }
 
   function advance(v, next) {
-    Object.keys(held).forEach(release); // 단계가 바뀌면 고치던 칸의 잠금을 놓는다
+    releaseAll(); // 단계가 바뀌면 고치던 칸의 잠금을 놓는다
     v.status = next;
     tabState().view = null;
     tabState().exp = null;
@@ -2756,15 +2770,14 @@ window.__BUILD = window.__BUILD || {}; window.__BUILD.image = "2026-11-30.10";
       const letter = el.dataset.exp;
 
       // 누군가 수정 중인 곳과 충돌하는 동작은 막는다 (서버도 같은 것을 확인한다)
-      const act = el.dataset.action;
-      if (WHOLE_VERSION[act] && busyIn(v)) {
-        return alertBox(`${busyIn(v)} 님이 V${v.no} 안에서 수정 중입니다.`, [`수정이 끝난 뒤에 ${WHOLE_VERSION[act]} 수 있습니다.`]);
+      const action = el.dataset.action;
+      const editing = WHOLE_VERSION[action] ? busyIn(v) : action === "delete-exp" ? busyIn(v, "cmp") : "";
+      if (editing && action === "delete-exp") {
+        return alertBox(`${editing} 님이 비교 이미지를 수정 중입니다.`, ["실험안을 삭제하면 모든 비교 이미지에서 그 칸이 없어집니다. 수정이 끝난 뒤에 삭제할 수 있습니다."]);
       }
-      if (act === "delete-exp" && busyIn(v, "cmp")) {
-        return alertBox(`${busyIn(v, "cmp")} 님이 비교 이미지를 수정 중입니다.`, ["실험안을 삭제하면 모든 비교 이미지에서 그 칸이 없어집니다. 수정이 끝난 뒤에 삭제할 수 있습니다."]);
-      }
+      if (editing) return alertBox(`${editing} 님이 V${v.no} 안에서 수정 중입니다.`, [`수정이 끝난 뒤에 ${WHOLE_VERSION[action]} 수 있습니다.`]);
 
-      switch (el.dataset.action) {
+      switch (action) {
         // ----- 버전 -----
         case "reload-area":
           loadArea(ctx.tab);
@@ -3083,6 +3096,7 @@ window.__BUILD = window.__BUILD || {}; window.__BUILD.image = "2026-11-30.10";
 
   // hasUnsaved / guardLeave: 메뉴 이동·로그아웃 때 app.js 가 저장 안 된 내용이 있는지 확인하는 데 쓴다
   // confirm / toast: app.js 의 화면(Admin, BYK 항목 관리)도 같은 확인 창과 안내를 쓴다
+  // heartbeat, unlockOnClose 는 tests 에서 직접 부르려고 내놓는다 (타이머와 창 닫기는 흉내 낼 수 없어서)
   window.ImagePage = { heartbeat, unlockOnClose, TABS, init, mount, leave, hasUnsaved, guardLeave, reset, setSubs, renameArea, dropArea, confirm: confirmBox, toast, poll: pollTick };
 })();
 
