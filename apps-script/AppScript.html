@@ -1,5 +1,5 @@
 <script>
-window.__BUILD = window.__BUILD || {}; window.__BUILD.app = "2026-11-29.9";
+window.__BUILD = window.__BUILD || {}; window.__BUILD.app = "2026-11-30.1";
 (function () {
   "use strict";
 
@@ -8,6 +8,8 @@ window.__BUILD = window.__BUILD || {}; window.__BUILD.app = "2026-11-29.9";
   const ROLES = ["Editor", "Viewer"];
 
   const $ = (sel) => document.querySelector(sel);
+  const esc = (v) =>
+    String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
   // 승인 대기·반려 안내창 문구
   const CONTACT = "문의 담당자 : 오하경 (hagyoung.o@webtoon.com)";
@@ -29,7 +31,7 @@ window.__BUILD = window.__BUILD || {}; window.__BUILD.app = "2026-11-29.9";
   //                                              { ok: false, field?, message }   (field 가 있으면 해당 입력칸 아래에 표시)
   //
   // 프로토타입 시연용: 아이디에 "pending" 이 들어가면 승인 대기, "rejected" 가 들어가면 반려 안내창이 뜬다.
-  // "viewer" 가 들어가면 Viewer 권한(읽기 전용)으로 로그인된다. 그 밖에는 어떤 아이디·비밀번호로도 Editor 로 로그인된다.
+  // "viewer" 가 들어가면 Viewer 권한(투표·의견만), "admin" 이 들어가면 Admin 권한으로 로그인된다. 그 밖에는 어떤 아이디·비밀번호로도 Editor 로 로그인된다.
   const MOCK_DELAY_MS = 600;
 
   // Apps Script 웹 앱 안에서 열렸으면 실제 서버를 부른다 (apps-script/Code.gs 의 api 함수).
@@ -68,7 +70,7 @@ window.__BUILD = window.__BUILD || {}; window.__BUILD.app = "2026-11-29.9";
           const id = payload.id || "guest@webtoon.com";
           if (id.includes("pending")) return resolve({ ok: false, status: "pending" });
           if (id.includes("rejected")) return resolve({ ok: false, status: "rejected" });
-          const role = id.includes("viewer") ? "Viewer" : "Editor";
+          const role = id.includes("viewer") ? "Viewer" : id.includes("admin") ? "Admin" : "Editor";
           resolve({ ok: true, user: { id, name: id.split("@")[0], role } });
         } else {
           resolve({ ok: true });
@@ -153,6 +155,8 @@ window.__BUILD = window.__BUILD || {}; window.__BUILD.app = "2026-11-29.9";
     closeModal(open);
   });
 
+  window.ImagePage.init({ openModal, closeModal }); // image.js 의 확인 창·휴지통 등이 같은 모달 동작을 쓴다
+
   // ---------- 로그인 ----------
   const loginForm = $("#login-form");
   const loginError = $("#login-error");
@@ -204,28 +208,36 @@ window.__BUILD = window.__BUILD || {}; window.__BUILD.app = "2026-11-29.9";
   const loginView = $("#login-view");
   const homeView = $("#home-view");
   let currentUser = null;
+  const isAdmin = () => !!currentUser && currentUser.role === "Admin";
 
   function showHome(user) {
     currentUser = user;
     $("#user-name").textContent = user.name;
     $("#user-role").textContent = user.role;
+    // Admin 에게만 보이는 것: 사이드바의 Admin 메뉴, BYK 항목 관리 버튼
+    document.querySelectorAll("[data-admin-only]").forEach((el) => (el.hidden = !isAdmin()));
     loginView.hidden = true;
     homeView.hidden = false;
     document.body.classList.add("is-app");
     route();
+    loadSubs();
+    if (isAdmin()) loadUsers();
   }
 
   $("#logout").addEventListener("click", () => window.ImagePage.guardLeave(logout));
 
   function logout() {
+    window.ImagePage.reset(); // 수정 잠금을 풀어야 하므로 토큰을 지우기 전에 부른다
     currentUser = null;
     token = null;
+    users = null;
     try {
       localStorage.removeItem(SESSION_KEY);
     } catch (err) {
       // 무시
     }
-    window.ImagePage.reset();
+    document.querySelectorAll(".modal:not([hidden])").forEach(closeModal);
+    document.body.classList.remove("nav-open");
     loginForm.reset();
     homeView.hidden = true;
     loginView.hidden = false;
@@ -236,7 +248,7 @@ window.__BUILD = window.__BUILD || {}; window.__BUILD.app = "2026-11-29.9";
   }
 
   // ---------- 화면 이동 (해시 라우팅) ----------
-  // #/home, #/feature, #/byk, #/byk/하위항목(예: #/byk/COVER_ENHANCE), #/gen-prompt
+  // #/home, #/feature, #/byk, #/byk/하위항목(예: #/byk/COVER_ENHANCE), #/gen-prompt, #/admin(Admin 만)
   // BYK 처럼 하위 항목이 있는 영역은 드롭다운만 보여주고, 항목을 골라야 화면(폼)이 나온다
   // (예전 주소 #/image/feature 등으로 들어와도 같은 화면을 보여준다)
   const APP_NAME = "Image Prompt Manager";
@@ -285,12 +297,21 @@ window.__BUILD = window.__BUILD || {}; window.__BUILD.app = "2026-11-29.9";
     if (!currentUser) return;
     shownHash = getHash();
     const parts = getHash().replace(/^#\/?/, "").split("/");
-    const [key, subKey] = parts[0] === "image" ? parts.slice(1) : parts;
+    const [key, rawSub] = parts[0] === "image" ? parts.slice(1) : parts;
+    let subKey = rawSub || "";
+    try {
+      subKey = decodeURIComponent(subKey);
+    } catch (err) {
+      // 풀 수 없는 주소면 그대로 쓴다 (없는 항목으로 처리된다)
+    }
     const area = window.ImagePage.TABS.find((t) => t.key === key); // Feature / BYK / Gen Prompt 중 하나, 없으면 Home
     const sub = (area && area.subs && area.subs.find((s) => s === subKey)) || null; // 고른 하위 항목 (없으면 null)
-    const navKey = area ? area.key : "home";
+    const admin = key === "admin" && isAdmin(); // Admin 화면 (Admin 이 아니면 Home)
+    const navKey = area ? area.key : admin ? "admin" : "home";
+    const page = area ? "prompt" : admin ? "admin" : "home";
+    document.body.classList.remove("nav-open"); // 좁은 화면: 메뉴를 고르면 서랍을 닫는다
 
-    document.querySelectorAll("[data-page]").forEach((p) => (p.hidden = p.dataset.page !== (area ? "prompt" : "home")));
+    document.querySelectorAll("[data-page]").forEach((p) => (p.hidden = p.dataset.page !== page));
     document.querySelectorAll("[data-nav]").forEach((el) => {
       const active = el.dataset.nav === navKey;
       el.classList.toggle("is-active", active);
@@ -298,11 +319,12 @@ window.__BUILD = window.__BUILD || {}; window.__BUILD.app = "2026-11-29.9";
       else el.removeAttribute("aria-current");
     });
 
-    const crumbs = [APP_NAME, area ? area.label : "Home"];
+    const crumbs = [APP_NAME, area ? area.label : admin ? "Admin" : "Home"];
     if (sub) crumbs.push(sub);
     $("#breadcrumb").innerHTML = crumbs
-      .map((c, i) => `<span class="${i === crumbs.length - 1 ? "breadcrumb__current" : "breadcrumb__root"}">${c}</span>`)
+      .map((c, i) => `<span class="${i === crumbs.length - 1 ? "breadcrumb__current" : "breadcrumb__root"}">${esc(c)}</span>`)
       .join(SEP_ICON);
+    if (admin) loadUsers();
 
     if (area) {
       $("#page-title").textContent = area.label;
@@ -313,7 +335,7 @@ window.__BUILD = window.__BUILD || {}; window.__BUILD.app = "2026-11-29.9";
         subSelect.dataset.area = area.key;
         subSelect.innerHTML =
           `<option value="">항목을 선택하세요</option>` +
-          area.subs.map((s) => `<option value="${s}" ${s === sub ? "selected" : ""}>${s}</option>`).join("");
+          area.subs.map((s) => `<option value="${esc(s)}" ${s === sub ? "selected" : ""}>${esc(s)}</option>`).join("");
         subSelect.dataset.current = sub || "";
       }
       // 하위 항목을 아직 고르지 않았으면 드롭다운만 보여준다
@@ -323,11 +345,11 @@ window.__BUILD = window.__BUILD || {}; window.__BUILD.app = "2026-11-29.9";
         window.ImagePage.mount($("#image-page"), {
           tab: sub ? `${area.key}/${sub}` : area.key,
           user: currentUser,
-          canEdit: currentUser.role === "Editor" || currentUser.role === "Admin", // Admin: 시트에 직접 적은 관리자 계정
-          openModal,
-          closeModal,
+          canEdit: currentUser.role === "Editor" || currentUser.role === "Admin",
+          isAdmin: isAdmin(), // 최종 선택·최종 확정·휴지통 비우기는 Admin 만
         });
-    }
+      else window.ImagePage.leave();
+    } else window.ImagePage.leave(); // 열어 둔 수정 페이지를 닫고 수정 잠금을 푼다
     window.scrollTo(0, 0);
   }
 
@@ -337,8 +359,252 @@ window.__BUILD = window.__BUILD || {}; window.__BUILD.app = "2026-11-29.9";
   subSelect.addEventListener("change", () => {
     const value = subSelect.value;
     subSelect.value = subSelect.dataset.current;
-    setHash(`#/${subSelect.dataset.area}${value ? `/${value}` : ""}`);
+    setHash(`#/${subSelect.dataset.area}${value ? `/${encodeURIComponent(value)}` : ""}`);
   });
+
+  // ---------- 좁은 화면: 메뉴 서랍 ----------
+  $("#menu-toggle").addEventListener("click", () => document.body.classList.toggle("nav-open"));
+  $("#nav-backdrop").addEventListener("click", () => document.body.classList.remove("nav-open"));
+
+  // ---------- BYK 하위 항목 관리 (Admin 만) ----------
+  // 항목 목록은 서버(byk_subs 시트)에 있다. 시연용(정적 사이트)에서는 메모리에만 있다.
+  //   subsState: { subs: [{ id, name }], trashed: [{ id, name, by, at }] }
+  const BYK = window.ImagePage.TABS.find((t) => t.key === "byk");
+  const subsModal = $("#subs-modal");
+  const subsError = $("#subs-error");
+  let subsState = { subs: BYK.subs.map((name) => ({ id: name, name })), trashed: [] };
+  const currentSub = () => {
+    const parts = getHash().replace(/^#\/?/, "").split("/");
+    if (parts[0] !== "byk" || !parts[1]) return "";
+    try {
+      return decodeURIComponent(parts[1]);
+    } catch (err) {
+      return parts[1];
+    }
+  };
+
+  function applySubs(data) {
+    subsState = { subs: data.subs, trashed: data.trashed || [] };
+    window.ImagePage.setSubs(data.subs.map((x) => x.name));
+    drawSubs();
+    if (currentUser && getHash().replace(/^#\/?/, "").split("/")[0] === "byk" && !window.ImagePage.hasUnsaved()) route();
+  }
+
+  function loadSubs() {
+    if (!LIVE) return;
+    window.Backend.call("listSubs")
+      .then((data) => data.ok && applySubs(data))
+      .catch(() => {});
+  }
+
+  function drawSubs() {
+    $("#subs-list").innerHTML = subsState.subs
+      .map(
+        (x) => `
+        <li class="subs-row">
+          <input class="input" type="text" maxlength="50" value="${esc(x.name)}" data-sub-name="${esc(x.id)}" aria-label="${esc(x.name)} 이름" />
+          <button type="button" class="btn btn--outline btn--xs" data-sub-op="rename" data-id="${esc(x.id)}">이름 변경</button>
+          <button type="button" class="btn btn--danger-outline btn--xs" data-sub-op="delete" data-id="${esc(x.id)}">삭제</button>
+        </li>`
+      )
+      .join("");
+    $("#subs-trash").innerHTML = subsState.trashed.length
+      ? `<h3 class="subs-trash__title">삭제한 항목 <span class="counter">${subsState.trashed.length}</span></h3>
+         <ul class="subs-list">${subsState.trashed
+           .map(
+             (x) => `
+           <li class="subs-row subs-row--trashed">
+             <span class="subs-row__name"><b>${esc(x.name)}</b><span class="trash__meta">${esc(x.by)} · ${esc(x.at)}</span></span>
+             <button type="button" class="btn btn--outline btn--xs" data-sub-op="restore" data-id="${esc(x.id)}">복원</button>
+             <button type="button" class="btn btn--danger-outline btn--xs" data-sub-op="purge" data-id="${esc(x.id)}">완전히 삭제</button>
+           </li>`
+           )
+           .join("")}</ul>`
+      : "";
+  }
+
+  // 시연용: 서버와 같은 규칙으로 메모리의 목록을 바꾼다
+  function mockSubOp(p) {
+    const all = subsState.subs.concat(subsState.trashed);
+    const row = all.find((x) => x.id === p.id);
+    const name = String(p.name || "").trim();
+    const badName = () => {
+      if (!name || name.length > 50) return "항목 이름은 1~50자로 입력해 주세요.";
+      if (name.includes("/")) return "항목 이름에 / 는 쓸 수 없습니다.";
+      if (all.some((x) => x !== row && x.name === name)) return "같은 이름의 항목이 이미 있습니다 (휴지통 포함).";
+      return "";
+    };
+    let { subs, trashed } = subsState;
+    if (p.op === "add") {
+      if (badName()) return { ok: false, message: badName() };
+      subs = subs.concat([{ id: `sub_${Date.now().toString(36)}`, name }]);
+    } else if (!row) return { ok: false, message: "항목을 찾을 수 없습니다." };
+    else if (p.op === "rename") {
+      if (badName()) return { ok: false, message: badName() };
+      subs = subs.map((x) => (x === row ? { ...x, name } : x));
+    } else if (p.op === "delete") {
+      subs = subs.filter((x) => x !== row);
+      trashed = trashed.concat([{ ...row, by: currentUser.name, at: new Date().toLocaleDateString("sv-SE") }]);
+    } else if (p.op === "restore") {
+      trashed = trashed.filter((x) => x !== row);
+      subs = subs.concat([{ id: row.id, name: row.name }]);
+    } else if (p.op === "purge") trashed = trashed.filter((x) => x !== row);
+    return { ok: true, subs, trashed };
+  }
+
+  function subOp(p) {
+    subsError.hidden = true;
+    const before = subsState.subs.concat(subsState.trashed).find((x) => x.id === p.id);
+    const open = currentSub();
+    Promise.resolve(LIVE ? window.Backend.call("editSub", p) : mockSubOp(p))
+      .then((data) => {
+        if (!data.ok) {
+          if (!data.auth) showFormError(subsError, data.message || "반영하지 못했습니다.");
+          return;
+        }
+        // 화면이 들고 있는 그 항목의 내용을 새 이름으로 옮기거나 버린다
+        if (p.op === "rename" && before && before.name !== p.name.trim()) window.ImagePage.renameArea(`byk/${before.name}`, `byk/${p.name.trim()}`);
+        if (before && (p.op === "purge" || (LIVE && p.op === "delete"))) window.ImagePage.dropArea(`byk/${before.name}`);
+        if (p.op === "add") $("#subs-new").value = "";
+        applySubs(data);
+        // 보고 있던 항목의 이름이 바뀌었거나 삭제됐으면 주소를 맞춘다
+        if (before && before.name === open) {
+          if (p.op === "rename") setHash(`#/byk/${encodeURIComponent(p.name.trim())}`);
+          else if (p.op === "delete") setHash("#/byk");
+        }
+        window.ImagePage.toast({ add: "항목을 추가했습니다.", rename: "이름을 바꿨습니다.", delete: "항목을 삭제했습니다.", restore: "항목을 복원했습니다.", purge: "항목을 완전히 삭제했습니다." }[p.op]);
+      })
+      .catch((err) => showFormError(subsError, err.message));
+  }
+
+  $("#sub-manage").addEventListener("click", () => {
+    if (!isAdmin()) return;
+    subsError.hidden = true;
+    $("#subs-new").value = "";
+    drawSubs();
+    openModal(subsModal);
+  });
+  $("#subs-add").addEventListener("submit", (e) => {
+    e.preventDefault();
+    if (isAdmin()) subOp({ op: "add", name: $("#subs-new").value });
+  });
+  subsModal.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-sub-op]");
+    if (!btn || !isAdmin()) return;
+    const id = btn.dataset.id;
+    const op = btn.dataset.subOp;
+    const row = subsState.subs.concat(subsState.trashed).find((x) => x.id === id);
+    if (!row) return;
+    if (op === "rename") {
+      const name = [...subsModal.querySelectorAll("[data-sub-name]")].find((el) => el.dataset.subName === id).value;
+      if (name.trim() === row.name) return;
+      window.ImagePage.guardLeave(() => subOp({ op, id, name }));
+    } else if (op === "delete")
+      window.ImagePage.confirm(
+        `'${row.name}' 항목을 삭제할까요?\n항목과 그 안의 버전은 휴지통으로 가며, 이 창의 '삭제한 항목'에서 복원할 수 있습니다.`,
+        () => window.ImagePage.guardLeave(() => subOp({ op, id })),
+        { okLabel: "삭제", danger: true }
+      );
+    else if (op === "purge")
+      window.ImagePage.confirm(
+        `'${row.name}' 항목과 그 안의 버전 전체를 완전히 삭제할까요?\n삭제하면 되돌릴 수 없습니다.`,
+        () => subOp({ op, id }),
+        { okLabel: "완전히 삭제", danger: true }
+      );
+    else subOp({ op, id });
+  });
+
+  // ---------- Admin 화면: 계정 목록 (Admin 만) ----------
+  // 이름, 이메일, Permission 만 보여준다. Permission 이 빈칸인 계정(승인 대기)이 있으면 메뉴와 그 줄에 레드닷을 띄운다.
+  // Permission 을 지정하면 승인되고, 빈칸으로 되돌리면 승인 대기가 된다. 바뀐 계정은 바로 로그아웃된다.
+  const PERMISSIONS = ["Admin", "Editor", "Viewer"];
+  const CHEVRON_ICON =
+    '<svg class="select-wrap__chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>';
+  let users = null; // [{ id, name, permission, requested }]
+  let demoUsers = null;
+
+  function setUsers(list) {
+    users = list;
+    $("#admin-dot").hidden = !list.some((u) => !u.permission);
+    drawUsers();
+  }
+
+  function loadUsers() {
+    if (!isAdmin()) return;
+    if (LIVE)
+      return window.Backend.call("listUsers")
+        .then((data) => data.ok && setUsers(data.users))
+        .catch(() => {});
+    // 시연용 계정 목록
+    if (!demoUsers || !demoUsers.some((u) => u.id === currentUser.id))
+      demoUsers = [
+        { id: currentUser.id, name: currentUser.name, permission: "Admin", requested: "" },
+        { id: "minji.kim@webtoon.com", name: "[샘플] 김민지", permission: "Editor", requested: "" },
+        { id: "jun.park@webtoon.com", name: "[샘플] 박준", permission: "Viewer", requested: "" },
+        { id: "sora.lee@webtoon.com", name: "[샘플] 이소라", permission: "", requested: "Editor" },
+      ];
+    setUsers(demoUsers);
+  }
+
+  function drawUsers() {
+    const box = $("#admin-list");
+    if (!users) return void (box.innerHTML = `<div class="empty-state empty-state--sm">불러오는 중입니다…</div>`);
+    const rows = users
+      .map((u) => {
+        const self = u.id === currentUser.id;
+        const options = [`<option value="" ${u.permission ? "" : "selected"}>(빈칸)</option>`]
+          .concat(PERMISSIONS.map((p) => `<option value="${p}" ${u.permission === p ? "selected" : ""}>${p}</option>`))
+          .join("");
+        return `
+          <tr class="${u.permission ? "" : "is-pending"}">
+            <td>${esc(u.name)}${self ? `<span class="vote-item__me">나</span>` : ""}</td>
+            <td class="admin-table__email">${esc(u.id)}</td>
+            <td>
+              <div class="perm">
+                ${u.permission ? "" : `<span class="red-dot" role="img" aria-label="권한을 주지 않은 계정"></span>`}
+                <div class="select-wrap perm__select">
+                  <select class="input select" data-perm="${esc(u.id)}" aria-label="${esc(u.name)}의 Permission" ${self ? "disabled" : ""}>${options}</select>
+                  ${CHEVRON_ICON}
+                </div>
+                ${u.requested && !u.permission ? `<span class="perm__req">신청: ${esc(u.requested)}</span>` : ""}
+              </div>
+            </td>
+          </tr>`;
+      })
+      .join("");
+    box.innerHTML = `
+      <div class="table-scroll">
+        <table class="design-table admin-table">
+          <thead><tr><th>이름</th><th>이메일</th><th>Permission</th></tr></thead>
+          <tbody>${rows}</tbody>
+        </table>
+      </div>`;
+  }
+
+  $("#admin-list").addEventListener("change", (e) => {
+    const el = e.target;
+    if (!el.dataset.perm || !isAdmin()) return;
+    const id = el.dataset.perm;
+    const permission = el.value;
+    if (!LIVE) {
+      demoUsers = demoUsers.map((u) => (u.id === id ? { ...u, permission, requested: permission ? "" : u.requested || u.permission } : u));
+      setUsers(demoUsers);
+      return window.ImagePage.toast("Permission을 바꿨습니다.");
+    }
+    el.disabled = true;
+    window.Backend.call("setPermission", { id, permission })
+      .then((data) => {
+        if (!data.ok) throw new Error(data.message);
+        setUsers(data.users);
+        window.ImagePage.toast("Permission을 바꿨습니다.");
+      })
+      .catch((err) => {
+        window.ImagePage.toast((err && err.message) || "바꾸지 못했습니다.");
+        drawUsers();
+      });
+  });
+  // 새 신청이 들어왔는지 가끔 확인한다 (레드닷)
+  if (LIVE) setInterval(() => !document.hidden && loadUsers(), 60000);
 
   // 저장하지 않은 실험안이 있는데 다른 메뉴로 가려 하면, 주소를 되돌리고 경고 창을 띄운다.
   // 벗어나겠다고 하면 그때 이동한다.

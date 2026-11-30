@@ -5,7 +5,7 @@
  *   (html 파일들은 저장소의 build_gas.py 가 index.html, style.css, image.js, app.js 에서 만든다. 직접 고치지 않는다)
  *
  * 저장하는 곳
- *   스프레드시트 database  시트 = 테이블: users, versions, designs, experiments, comparisons, comparison_images, votes, opinions
+ *   스프레드시트 database  시트 = 테이블: users, versions, designs, experiments, comparisons, comparison_images, votes, opinions, byk_subs
  *   Drive 폴더 file        실험 설계안 파일 (html, pptx, pdf, word)
  *   Drive 폴더 image       비교 이미지 (png, jpg, jpeg)
  *
@@ -19,18 +19,20 @@ const IMAGE_FOLDER_ID = '1f2X-d1rG5I85hYI8r-YNuNzE3MNOdieq';
 const APP_NAME = 'Image Prompt Manager';
 // 배포 버전. 코드를 고칠 때마다 올린다. build_gas.py 가 이 값을 html 파일 네 개에도 찍어 넣고,
 // 화면(로그인 화면 아래, 사이드바 아래)은 다섯 파일의 버전이 모두 같은지 보여준다 (붙여 넣지 않은 파일을 찾는 용도).
-const SERVER_VERSION = '2026-11-29.9';
+const SERVER_VERSION = '2026-11-30.1';
 
 const ROLES = ['Editor', 'Viewer']; // 권한 신청에서 고를 수 있는 권한
-const EDIT_ROLES = ['Editor', 'Admin']; // 내용을 고칠 수 있는 권한 (Admin 은 시트에 직접 적은 관리자 계정)
+const EDIT_ROLES = ['Editor', 'Admin']; // 내용을 고칠 수 있는 권한. Admin 은 여기에 더해 최종 선택·최종 확정, 계정 권한 지정, BYK 항목 관리, 휴지통 비우기를 한다
 const EMAIL_RE = /^[^\s@]+@webtoon\.com$/; // 아이디는 @webtoon.com 회사 이메일만
 const SESSION_DAYS = 7; // 로그인 유지 기간
 const CELL_MAX = 50000; // 시트 한 칸에 들어가는 최대 글자 수
+const LOCK_MINUTES = 5; // 수정 잠금이 저절로 풀리는 시간 (화면이 이어 가지 않을 때)
 
 const STATUSES = ['design', 'draft', 'testing', 'done', 'final'];
 const LETTERS = 'ABCDEFGHIJ'.split('');
 const FINAL = 'Final';
-const BYK_SUBS = [
+// BYK 하위 항목의 처음 목록. 실제 목록은 byk_subs 시트에 있고 Admin 이 추가·이름 변경·삭제한다
+const DEFAULT_BYK_SUBS = [
   'INPUT_SAFETY_CHECK', 'CHARACTER_EXTRACTION', 'COVER_ENHANCE', 'SNAPSHOT_ENHANCE', 'RETRIEVAL_QUERY',
   'COVER_IMAGE_GEN', 'SNAPSHOT_IMAGE_GEN', 'SNAPSHOT_CONTINUITY', 'IMAGE_VALIDATOR', 'IMAGE_SAFETY_CHECK',
 ];
@@ -39,13 +41,15 @@ const DESIGN_EXT_RE = /\.(html?|pptx|pdf|docx?)$/i;
 
 // 테이블(시트)과 열. 시트가 없거나 머리글이 없으면 자동으로 만든다.
 const TABLES = {
-  versions: ['id', 'tab', 'sub', 'no', 'status', 'created_at', 'updated_at', 'confirmed_at', 'main_design_id', 'final_experiment_id'],
-  designs: ['id', 'version_id', 'sort_order', 'type', 'saved', 'created_at', 'file_name', 'file_url', 'title', 'purpose', 'body'],
-  experiments: ['id', 'version_id', 'letter', 'saved', 'source_experiment_id', 'title', 'purpose', 'format', 'example', 'prompt'],
-  comparisons: ['id', 'version_id', 'no', 'character', 'prompt'],
+  // deleted_at / deleted_by / deleted_label: 휴지통. deleted_at 이 채워져 있으면 휴지통에 있는 것이다 (label = 삭제 당시 이름)
+  versions: ['id', 'tab', 'sub', 'no', 'status', 'created_at', 'updated_at', 'confirmed_at', 'main_design_id', 'final_experiment_id', 'deleted_at', 'deleted_by', 'deleted_label'],
+  designs: ['id', 'version_id', 'sort_order', 'type', 'saved', 'created_at', 'file_name', 'file_url', 'title', 'purpose', 'body', 'deleted_at', 'deleted_by', 'deleted_label'],
+  experiments: ['id', 'version_id', 'letter', 'saved', 'source_experiment_id', 'title', 'purpose', 'format', 'example', 'prompt', 'deleted_at', 'deleted_by', 'deleted_label'],
+  comparisons: ['id', 'version_id', 'no', 'character', 'prompt', 'deleted_at', 'deleted_by', 'deleted_label'],
   comparison_images: ['id', 'comparison_id', 'experiment_id', 'name', 'url', 'prompt'], // url 이 비고 prompt 만 있는 행도 있다 (이미지를 올리기 전에 개별 프롬프트만 적은 경우)
   votes: ['id', 'comparison_id', 'experiment_id', 'user_id', 'name', 'at'],
   opinions: ['id', 'comparison_id', 'user_id', 'name', 'text', 'at'],
+  byk_subs: ['id', 'name', 'sort_order', 'deleted_at', 'deleted_by'], // BYK 하위 항목. versions.sub 에는 이 name 이 들어간다 (이름을 바꾸면 함께 바꾼다)
 };
 // users 시트의 열. 이미 있는 머리글 이름(ID, permission)도 같은 열로 본다.
 const USER_COLUMNS = ['name', 'id', 'password_hash', 'salt', 'role', 'activate', 'requested_at'];
@@ -68,6 +72,7 @@ function include(filename) {
 function setup() {
   Object.keys(TABLES).forEach(function (name) { readTable_(name); });
   userColumns_(usersSheet_());
+  subsTable_();
   secret_();
   const names = [DriveApp.getFolderById(FILE_FOLDER_ID).getName(), DriveApp.getFolderById(IMAGE_FOLDER_ID).getName()];
   console.log('준비 완료. 시트: users, ' + Object.keys(TABLES).join(', ') + ' / 폴더: ' + names.join(', '));
@@ -81,19 +86,32 @@ function api(action, payload, token) {
     if (action === 'signup') return signup_(payload);
     if (action === 'version') return { ok: true, version: SERVER_VERSION };
 
-    const user = verifyToken_(token);
-    if (!user) return { ok: false, auth: true, message: '로그인이 만료되었습니다. 다시 로그인해 주세요.' };
+    // 토큰이 맞아도 그 사이에 권한이나 승인 상태가 바뀌었으면 바로 로그아웃시킨다
+    const tokenUser = verifyToken_(token);
+    const user = tokenUser && currentUser_(tokenUser);
+    if (!user) return { ok: false, auth: true, message: tokenUser ? '권한이 변경되었습니다. 다시 로그인해 주세요.' : '로그인이 만료되었습니다. 다시 로그인해 주세요.' };
     const editor = EDIT_ROLES.indexOf(user.role) !== -1;
+    const admin = user.role === 'Admin';
     const denied = { ok: false, message: '권한이 없습니다.' };
 
     switch (action) {
-      case 'loadArea': return loadArea_(payload);
-      case 'saveArea': return editor ? saveArea_(payload) : denied;
+      case 'loadArea': return loadArea_(payload, user);
+      case 'poll': return poll_(payload, user);
+      case 'sync': return editor ? sync_(payload, user) : denied;
+      case 'lock': return editor ? lock_(payload, user) : denied;
+      case 'unlock': return unlock_(payload, user);
       case 'upload': return editor ? upload_(payload) : denied;
       case 'vote': return vote_(payload, user);
       case 'opinion': return opinion_(payload, user);
       case 'fileData': return fileData_(payload);
       case 'changePassword': return changePassword_(payload, user);
+      case 'listTrash': return editor ? listTrash_(payload) : denied;
+      case 'restore': return editor ? restore_(payload, user) : denied;
+      case 'emptyTrash': return admin ? emptyTrash_(payload, user) : denied;
+      case 'listSubs': return listSubs_(user);
+      case 'editSub': return admin ? editSub_(payload, user) : denied;
+      case 'listUsers': return admin ? listUsers_() : denied;
+      case 'setPermission': return admin ? setPermission_(payload, user) : denied;
       default: return { ok: false, message: '알 수 없는 요청입니다.' };
     }
   } catch (err) {
@@ -164,10 +182,24 @@ function login_(b) {
   if (activate === 'FALSE') return { ok: false, status: 'rejected' };
   if (activate !== 'TRUE') return { ok: false, status: 'pending' };
 
-  const given = String(row[col.role]).trim();
-  const role = ROLES.concat(EDIT_ROLES).indexOf(given) === -1 ? 'Viewer' : given;
-  const user = { id: id, name: unsafe_(String(row[col.name])), role: role };
+  const user = { id: id, name: unsafe_(String(row[col.name])), role: roleOf_(row[col.role]) };
   return { ok: true, user: user, token: makeToken_(user) };
+}
+
+function roleOf_(value) {
+  const given = String(value).trim();
+  return ROLES.concat(EDIT_ROLES).indexOf(given) === -1 ? 'Viewer' : given;
+}
+
+/** 토큰의 사용자가 지금도 승인 상태이고 권한이 그대로인지 시트에서 확인한다. 아니면 null (화면은 로그아웃된다). */
+function currentUser_(tokenUser) {
+  const sheet = usersSheet_();
+  const col = userColumns_(sheet);
+  const found = findUser_(sheet, col, tokenUser.id);
+  if (!found) return null;
+  if (String(found.values[col.activate]).trim().toUpperCase() !== 'TRUE') return null;
+  if (roleOf_(found.values[col.role]) !== tokenUser.role) return null;
+  return { id: tokenUser.id, name: unsafe_(String(found.values[col.name])), role: tokenUser.role };
 }
 
 /**
@@ -379,17 +411,42 @@ function today_() {
 }
 
 // ---------- 영역 (Feature / Gen Prompt / BYK 의 하위 항목) ----------
-/** 화면의 영역 키("feature", "gen-prompt", "byk/COVER_ENHANCE")를 tab, sub 로 나눈다. */
-function area_(key) {
-  const parts = String(key || '').split('/');
-  const tab = parts[0];
-  const sub = parts[1] || '';
-  const ok = (tab === 'feature' || tab === 'gen-prompt') ? !sub : (tab === 'byk' && BYK_SUBS.indexOf(sub) !== -1);
-  if (!ok) throw fail_('알 수 없는 화면입니다.');
-  return { tab: tab, sub: sub };
+const str_ = function (v) { return v === null || v === undefined ? '' : String(v); };
+const alive_ = function (r) { return !r.deleted_at; };
+const validId_ = function (id) { return /^[A-Za-z0-9_-]{4,40}$/.test(str_(id)); };
+
+function now_() {
+  return Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm');
 }
 
-// 영역마다 저장할 때 1씩 올라가는 번호. 다른 사람이 먼저 저장했는지 확인하는 데 쓴다.
+/** BYK 하위 항목 표. 한 줄도 없으면(처음) 기본 10개를 넣는다. */
+function subsTable_() {
+  const table = readTable_('byk_subs');
+  if (!table.rows.length) {
+    table.rows = DEFAULT_BYK_SUBS.map(function (name, i) {
+      return { id: newId_('sub'), name: name, sort_order: String(i + 1), deleted_at: '', deleted_by: '' };
+    });
+    writeTable_(table, table.rows);
+  }
+  return table;
+}
+
+/** 화면의 영역 키("feature", "gen-prompt", "byk/COVER_ENHANCE")를 tab, sub 로 나눈다. */
+function area_(key) {
+  const text = str_(key);
+  const cut = text.indexOf('/');
+  const tab = cut === -1 ? text : text.slice(0, cut);
+  const sub = cut === -1 ? '' : text.slice(cut + 1);
+  let ok = (tab === 'feature' || tab === 'gen-prompt') && !sub;
+  if (tab === 'byk' && sub) ok = subsTable_().rows.some(function (s) { return alive_(s) && s.name === sub; });
+  if (!ok) throw fail_('알 수 없는 화면입니다. 화면을 새로고침해 주세요.');
+  return { tab: tab, sub: sub };
+}
+const inArea_ = function (area) {
+  return function (v) { return v.tab === area.tab && (v.sub || '') === area.sub; };
+};
+
+// 영역마다 내용이 바뀔 때 1씩 올라가는 번호. 화면이 최신 내용을 다시 받아야 하는지 확인하는 데 쓴다.
 function getRev_(key) {
   return Number(PropertiesService.getScriptProperties().getProperty('rev:' + key) || 0);
 }
@@ -404,20 +461,20 @@ function by_(rows, field) {
   rows.forEach(function (r) { (map[r[field]] = map[r[field]] || []).push(r); });
   return map;
 }
+const num_ = function (a, b, f) { return Number(a[f]) - Number(b[f]); };
 
-/** 시트의 행들로 화면이 쓰는 버전 목록(image.js 의 state 구조)을 만든다. */
+/** 시트의 행들로 화면이 쓰는 버전 목록(image.js 의 state 구조)을 만든다. 휴지통에 있는 것(deleted_at)은 뺀다. */
 function buildVersions_(db, area) {
-  const designs = by_(db.designs.rows, 'version_id');
-  const experiments = by_(db.experiments.rows, 'version_id');
-  const comparisons = by_(db.comparisons.rows, 'version_id');
+  const designs = by_(db.designs.rows.filter(alive_), 'version_id');
+  const experiments = by_(db.experiments.rows.filter(alive_), 'version_id');
+  const comparisons = by_(db.comparisons.rows.filter(alive_), 'version_id');
   const images = by_(db.comparison_images.rows, 'comparison_id');
   const votes = by_(db.votes.rows, 'comparison_id');
   const opinions = by_(db.opinions.rows, 'comparison_id');
-  const num = function (a, b, f) { return Number(a[f]) - Number(b[f]); };
 
   return db.versions.rows
-    .filter(function (v) { return v.tab === area.tab && (v.sub || '') === area.sub; })
-    .sort(function (a, b) { return num(a, b, 'no'); })
+    .filter(function (v) { return alive_(v) && inArea_(area)(v); })
+    .sort(function (a, b) { return num_(a, b, 'no'); })
     .map(function (v, i) {
       const exps = experiments[v.id] || [];
       const letterOf = {};
@@ -437,7 +494,7 @@ function buildVersions_(db, area) {
         confirmedAt: v.confirmed_at || null,
         mainDesign: v.main_design_id || null,
         finalLetter: (v.final_experiment_id && letterOf[v.final_experiment_id]) || null,
-        designs: (designs[v.id] || []).sort(function (a, b) { return num(a, b, 'sort_order'); }).map(function (d) {
+        designs: (designs[v.id] || []).sort(function (a, b) { return num_(a, b, 'sort_order'); }).map(function (d) {
           return d.type === 'file'
             ? { id: d.id, type: 'file', saved: 'saved', createdAt: d.created_at, file: { name: d.file_name, url: d.file_url } }
             : { id: d.id, type: 'text', saved: d.saved || 'saved', createdAt: d.created_at, file: null, title: d.title, purpose: d.purpose, body: d.body };
@@ -447,7 +504,7 @@ function buildVersions_(db, area) {
           .sort(function (a, b) { return LETTERS.indexOf(a.letter) - LETTERS.indexOf(b.letter); })
           .map(toExp),
         final: final,
-        comparisons: (comparisons[v.id] || []).sort(function (a, b) { return num(a, b, 'no'); }).map(function (c) {
+        comparisons: (comparisons[v.id] || []).sort(function (a, b) { return num_(a, b, 'no'); }).map(function (c) {
           return comparisonOut_(c, images[c.id] || [], votes[c.id] || [], opinions[c.id] || [], letterOf);
         }),
       };
@@ -475,131 +532,593 @@ function comparisonOut_(c, images, votes, opinions, letterOf) {
 }
 function votesOut_(votes, letterOf) {
   return votes
-    .filter(function (x) { return letterOf[x.experiment_id]; })
+    .filter(function (x) { return letterOf[x.experiment_id] && letterOf[x.experiment_id] !== FINAL; })
     .map(function (x) { return { letter: letterOf[x.experiment_id], userId: x.user_id, name: x.name, at: x.at }; });
 }
 function opinionsOut_(opinions) {
   return opinions.map(function (x) { return { userId: x.user_id, name: x.name, text: x.text, at: x.at }; });
 }
 
-function loadArea_(p) {
-  const area = area_(p.tab);
-  return { ok: true, rev: getRev_(p.tab), versions: buildVersions_(readAll_(), area) };
+/**
+ * 번호를 다시 매긴다 (휴지통에 있는 것은 빼고): 버전 V1.., 실험안 A.., 비교 이미지 1.., 설계안 순서.
+ * 새로 들어온 행은 맨 뒤 번호가 된다 (버전·비교 이미지는 큰 no, 실험안은 빈 letter + _ord).
+ */
+function renumber_(db, area) {
+  const versions = db.versions.rows.filter(function (v) { return alive_(v) && inArea_(area)(v); }).sort(function (a, b) { return num_(a, b, 'no'); });
+  const ids = {};
+  versions.forEach(function (v, i) { v.no = String(i + 1); ids[v.id] = true; });
+  const group = function (rows) { return by_(rows.filter(function (r) { return alive_(r) && ids[r.version_id]; }), 'version_id'); };
+  const exps = group(db.experiments.rows.filter(function (e) { return e.letter !== FINAL; }));
+  const cmps = group(db.comparisons.rows);
+  const designs = group(db.designs.rows);
+  const order = function (e) { return e.letter ? LETTERS.indexOf(e.letter) : 100 + Number(e._ord || 0); };
+  Object.keys(exps).forEach(function (vid) {
+    exps[vid].sort(function (a, b) { return order(a) - order(b); }).forEach(function (e, i) { e.letter = LETTERS[i]; });
+  });
+  Object.keys(cmps).forEach(function (vid) {
+    cmps[vid].sort(function (a, b) { return num_(a, b, 'no'); }).forEach(function (c, i) { c.no = String(i + 1); });
+  });
+  Object.keys(designs).forEach(function (vid) {
+    designs[vid].sort(function (a, b) { return num_(a, b, 'sort_order'); }).forEach(function (d, i) { d.sort_order = String(i + 1); });
+  });
+  // 대표 설계안: 없거나 지워졌으면 가장 최근 설계안으로
+  versions.forEach(function (v) {
+    const list = designs[v.id] || [];
+    if (!list.some(function (d) { return d.id === v.main_design_id; })) v.main_design_id = list.length ? list[0].id : '';
+  });
+  return versions;
 }
 
-/**
- * 영역 하나의 버전 전체를 화면이 보낸 내용으로 바꿔 쓴다 (Editor 만).
- * 투표와 의견은 화면이 보낸 것을 쓰지 않고 시트에 있던 것을 그대로 둔다 (vote / opinion 요청으로만 바뀐다).
- * 단, 지워진 비교 이미지·실험안의 투표와, 의견수렴중 이전 단계(design, draft)로 돌아간 버전의 투표·의견은 지운다.
- * baseRev 가 서버의 번호와 다르면 다른 사람이 먼저 저장한 것이므로 저장하지 않고 최신 내용을 돌려준다.
- */
-function saveArea_(p) {
+function writeAll_(db) {
+  Object.keys(TABLES).forEach(function (name) { writeTable_(db[name], db[name].rows); });
+  SpreadsheetApp.flush();
+}
+
+function loadArea_(p, user) {
   const area = area_(p.tab);
-  const incoming = Array.isArray(p.versions) ? p.versions : null;
-  if (!incoming) throw fail_('저장할 내용이 없습니다.');
+  return { ok: true, rev: getRev_(p.tab), versions: buildVersions_(readAll_(), area), locks: locksOut_(p.tab, user) };
+}
+
+/** 화면이 주기적으로 부른다. 저장 번호(rev)가 화면이 아는 것과 다르면 최신 내용도 함께 준다. payload: { tab, rev } */
+function poll_(p, user) {
+  const area = area_(p.tab);
+  const rev = getRev_(p.tab);
+  const out = { ok: true, rev: rev, locks: locksOut_(p.tab, user) };
+  if (Number(p.rev) !== rev) out.versions = buildVersions_(readAll_(), area);
+  return out;
+}
+
+// ---------- 수정 잠금 ----------
+// 누군가 고치고 있는 대상(실험안, 직접 작성 설계안, 비교 이미지, Vn-Final)은 다른 사람이 고칠 수 없다.
+// 스크립트 속성 lock:<대상 id> = { u: 아이디, n: 이름, t: 만료 시각, tab }. 화면이 이어 가지 않으면 LOCK_MINUTES 뒤에 풀린다.
+function lockOf_(id) {
+  const raw = PropertiesService.getScriptProperties().getProperty('lock:' + id);
+  if (!raw) return null;
+  try {
+    const l = JSON.parse(raw);
+    return l && l.t > Date.now() ? l : null;
+  } catch (e) {
+    return null;
+  }
+}
+const heldByOther_ = function (id, user) {
+  const l = lockOf_(id);
+  return l && l.u !== user.id ? l : null;
+};
+
+/** 그 영역에서 지금 걸려 있는 잠금 → [{ id, name, mine }]. 만료된 잠금은 지운다. */
+function locksOut_(tab, user) {
+  const props = PropertiesService.getScriptProperties();
+  const all = props.getProperties();
+  const out = [];
+  Object.keys(all).forEach(function (key) {
+    if (key.indexOf('lock:') !== 0) return;
+    let l = null;
+    try { l = JSON.parse(all[key]); } catch (e) { l = null; }
+    if (!l || !(l.t > Date.now())) return props.deleteProperty(key);
+    if (l.tab === tab) out.push({ id: key.slice(5), name: l.n, mine: l.u === user.id });
+  });
+  return out;
+}
+
+/** 잠금을 얻거나 이어 간다. payload: { tab, id } → { ok } 또는 { ok: false, locked: true, name, message } */
+function lock_(p, user) {
+  area_(p.tab);
+  if (!validId_(p.id)) throw fail_('잘못된 요청입니다.');
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const other = heldByOther_(p.id, user);
+    if (other) return { ok: false, locked: true, name: other.n, message: other.n + ' 님이 수정 중입니다.' };
+    PropertiesService.getScriptProperties().setProperty('lock:' + p.id, JSON.stringify({ u: user.id, n: user.name, t: Date.now() + LOCK_MINUTES * 60000, tab: str_(p.tab) }));
+    return { ok: true };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/** 내가 건 잠금을 푼다. payload: { ids: [..] } */
+function unlock_(p, user) {
+  const props = PropertiesService.getScriptProperties();
+  (Array.isArray(p.ids) ? p.ids : []).forEach(function (id) {
+    const l = lockOf_(id);
+    if (l && l.u === user.id) props.deleteProperty('lock:' + id);
+  });
+  return { ok: true };
+}
+
+// ---------- 저장 (항목 단위) ----------
+// 실험 설계안 본문: 허용 태그만 남기고 속성은 모두 버린다 (화면의 sanitizeRich 와 같은 규칙)
+const BODY_TAGS = ['h3', 'p', 'b', 'ul', 'li', 'hr', 'table', 'tbody', 'tr', 'th', 'td', 'br'];
+function cleanBody_(html) {
+  return str_(html)
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/<(script|style|iframe|object|embed|template|noscript|svg|math)\b[\s\S]*?<\/\1\s*>/gi, '')
+    .replace(/<\/?([a-zA-Z][a-zA-Z0-9]*)\b[^>]*>/g, function (m, tag) {
+      const t = tag.toLowerCase();
+      if (BODY_TAGS.indexOf(t) === -1) return '';
+      return m.charAt(1) === '/' ? '</' + t + '>' : '<' + t + '>';
+    });
+}
+
+const FORWARD = { design: 'draft', draft: 'testing', testing: 'done', done: 'final' };
+
+/**
+ * 화면이 보낸 변경(추가·수정·삭제·단계 변경)을 항목 단위로 반영한다 (Editor · Admin).
+ * 다른 사람이 만든 항목은 건드리지 않으므로, 두 사람이 거의 동시에 무언가를 추가하면 둘 다 추가된다.
+ * 번호(V1.., A.., 비교 이미지 1..)는 서버가 받은 순서대로 다시 매긴다. 삭제한 것은 휴지통으로 간다(deleted_at).
+ *
+ * payload: { tab, changes: {
+ *   versions:    [{ id, isNew, status, mainDesign, finalExpId }],
+ *   designs:     [{ versionId, isNew, design: { id, type, saved, file, title, purpose, body } }],
+ *   experiments: [{ versionId, isNew, exp: { id, final, saved, title, purpose, format, example, prompt, sourceId } }],
+ *   comparisons: [{ versionId, isNew, id, character, prompt, images: { 실험안 id: { name, url } }, prompts: { 실험안 id: 글 } }],
+ *   removed:     { versions: [id], designs: [id], experiments: [id], comparisons: [id] } } }
+ * → { ok, rev, versions, locks, rejected: [반영하지 못한 이유] }
+ */
+function sync_(p, user) {
+  const area = area_(p.tab);
+  const ch = p.changes || {};
+  const list = function (v) { return Array.isArray(v) ? v : []; };
+  const admin = user.role === 'Admin';
 
   const lock = LockService.getScriptLock();
   lock.waitLock(25000);
   try {
     const db = readAll_();
-    if (Number(p.baseRev) !== getRev_(p.tab)) {
-      return { ok: false, conflict: true, rev: getRev_(p.tab), versions: buildVersions_(db, area), message: '다른 사람이 먼저 수정했습니다. 최신 내용을 불러왔습니다.' };
-    }
+    const rejected = [];
+    const reject = function (message) { if (rejected.indexOf(message) === -1) rejected.push(message); };
+    const today = today_();
+    const stamp = now_();
 
-    // 이 영역의 기존 행을 뺀다
-    const oldIds = {};
-    db.versions.rows.forEach(function (v) { if (v.tab === area.tab && (v.sub || '') === area.sub) oldIds[v.id] = true; });
-    const oldCmp = {};
-    db.comparisons.rows.forEach(function (c) { if (oldIds[c.version_id]) oldCmp[c.id] = true; });
-    const keep = function (rows, test) { return rows.filter(function (r) { return !test(r); }); };
-    const next = {
-      versions: keep(db.versions.rows, function (r) { return oldIds[r.id]; }),
-      designs: keep(db.designs.rows, function (r) { return oldIds[r.version_id]; }),
-      experiments: keep(db.experiments.rows, function (r) { return oldIds[r.version_id]; }),
-      comparisons: keep(db.comparisons.rows, function (r) { return oldIds[r.version_id]; }),
-      comparison_images: keep(db.comparison_images.rows, function (r) { return oldCmp[r.comparison_id]; }),
-      votes: keep(db.votes.rows, function (r) { return oldCmp[r.comparison_id]; }),
-      opinions: keep(db.opinions.rows, function (r) { return oldCmp[r.comparison_id]; }),
+    const verById = {};
+    renumber_(db, area).forEach(function (v) { verById[v.id] = v; });
+    const oldStatus = {};
+    Object.keys(verById).forEach(function (id) { oldStatus[id] = verById[id].status; });
+    const used = {};
+    ['versions', 'designs', 'experiments', 'comparisons'].forEach(function (t) { db[t].rows.forEach(function (r) { used[r.id] = true; }); });
+    const touched = {};
+    const isNewVersion = {};
+    const find = function (table, id) { return db[table].rows.filter(function (r) { return r.id === id && alive_(r) && verById[r.version_id]; })[0]; };
+    const lockedMsg = function (id) {
+      const l = heldByOther_(id, user);
+      return l ? l.n + ' 님이 수정 중이어서 반영하지 못했습니다.' : '';
     };
-    const oldVotes = by_(db.votes.rows.filter(function (r) { return oldCmp[r.comparison_id]; }), 'comparison_id');
-    const oldOpinions = by_(db.opinions.rows.filter(function (r) { return oldCmp[r.comparison_id]; }), 'comparison_id');
-
-    // 화면이 보낸 내용을 행으로 만든다
-    const str = function (v) { return v === null || v === undefined ? '' : String(v); };
-    const seen = {};
-    const idOf = function (v, prefix) {
-      let id = str(v);
-      if (!/^[A-Za-z0-9_-]{4,40}$/.test(id) || seen[id]) id = newId_(prefix);
-      seen[id] = true;
-      return id;
+    const trash = function (row, label) {
+      row.deleted_at = stamp;
+      row.deleted_by = user.name;
+      row.deleted_label = label;
     };
-    incoming.forEach(function (v, i) {
-      const versionId = idOf(v.id, 'ver');
-      const status = STATUSES.indexOf(v.status) === -1 ? 'design' : v.status;
-      const votingOpen = STATUSES.indexOf(status) >= STATUSES.indexOf('testing');
 
-      const designIds = {};
-      (v.designs || []).forEach(function (d, n) {
-        const id = idOf(d.id, 'des');
-        designIds[str(d.id)] = id;
-        const isFile = d.type === 'file';
-        next.designs.push({
-          id: id, version_id: versionId, sort_order: n + 1, type: isFile ? 'file' : 'text', saved: isFile || d.saved !== 'temp' ? 'saved' : 'temp',
-          created_at: str(d.createdAt), file_name: isFile && d.file ? str(d.file.name) : '', file_url: isFile && d.file ? str(d.file.url) : '',
-          title: isFile ? '' : str(d.title).slice(0, 100), purpose: isFile ? '' : str(d.purpose), body: isFile ? '' : str(d.body),
-        });
-      });
-
-      const expIds = {}; // 글자 → id
-      (v.experiments || []).slice(0, LETTERS.length).forEach(function (e, n) {
-        const id = idOf(e.id, 'exp');
-        expIds[LETTERS[n]] = id;
-        next.experiments.push({
-          id: id, version_id: versionId, letter: LETTERS[n], saved: e.saved === 'temp' ? 'temp' : 'saved', source_experiment_id: '',
-          title: str(e.title).slice(0, 100), purpose: str(e.purpose).slice(0, 500), format: str(e.format), example: str(e.example), prompt: str(e.prompt),
-        });
-      });
-      if (v.final && (status === 'done' || status === 'final')) {
-        next.experiments.push({
-          id: idOf(v.final.id, 'exp'), version_id: versionId, letter: FINAL, saved: 'saved', source_experiment_id: expIds[v.final.source] || '',
-          title: str(v.final.title).slice(0, 100), purpose: str(v.final.purpose).slice(0, 500), format: str(v.final.format), example: str(v.final.example), prompt: str(v.final.prompt),
-        });
-      }
-      const expIdSet = {};
-      Object.keys(expIds).forEach(function (l) { expIdSet[expIds[l]] = true; });
-
-      (v.comparisons || []).forEach(function (c, n) {
-        const sentId = str(c.id);
-        const id = idOf(c.id, 'cmp');
-        next.comparisons.push({ id: id, version_id: versionId, no: n + 1, character: str(c.character).slice(0, 100), prompt: str(c.prompt) });
-        // 실험안별 이미지와 개별 프롬프트(선택). 둘 중 하나라도 있으면 행을 만든다
-        const imgs = c.images || {};
-        const prompts = c.prompts || {};
-        LETTERS.forEach(function (letter) {
-          const img = imgs[letter];
-          const url = img && img.url ? str(img.url) : '';
-          const prompt = str(prompts[letter]);
-          if (!expIds[letter] || (!url && !prompt.trim())) return;
-          next.comparison_images.push({ id: newId_('img'), comparison_id: id, experiment_id: expIds[letter], name: url ? str(img.name) : '', url: url, prompt: prompt });
-        });
-        // 투표·의견: 시트에 있던 것을 그대로 둔다 (의견수렴중 이후 단계이고, 같은 비교 이미지·실험안이 남아 있을 때만)
-        if (votingOpen && id === sentId) {
-          (oldVotes[id] || []).forEach(function (r) { if (expIdSet[r.experiment_id]) next.votes.push(r); });
-          (oldOpinions[id] || []).forEach(function (r) { next.opinions.push(r); });
-        }
-      });
-
-      next.versions.push({
-        id: versionId, tab: area.tab, sub: area.sub, no: i + 1, status: status,
-        created_at: str(v.createdAt) || today_(), updated_at: str(v.updatedAt) || today_(), confirmed_at: status === 'final' ? str(v.confirmedAt) : '',
-        main_design_id: designIds[str(v.mainDesign)] || '',
-        final_experiment_id: (status === 'done' || status === 'final') && v.finalLetter ? expIds[v.finalLetter] || '' : '',
-      });
+    // 1. 새 버전 (맨 뒤 번호로)
+    list(ch.versions).forEach(function (v, i) {
+      if (verById[v.id] || !v.isNew || !validId_(v.id) || used[v.id]) return;
+      const row = {
+        id: v.id, tab: area.tab, sub: area.sub, no: String(100000 + i), status: v.status === 'draft' ? 'draft' : 'design',
+        created_at: today, updated_at: today, confirmed_at: '', main_design_id: '', final_experiment_id: '', deleted_at: '', deleted_by: '', deleted_label: '',
+      };
+      db.versions.rows.push(row);
+      verById[v.id] = row;
+      used[v.id] = true;
+      isNewVersion[v.id] = true;
+      oldStatus[v.id] = row.status;
     });
 
-    Object.keys(TABLES).forEach(function (name) { writeTable_(db[name], next[name]); });
+    // 2. 단계 변경이 허용되는지 먼저 본다 (최종 선택·최종 확정은 Admin 만, 한 번에 한 단계만)
+    const wanted = {};
+    const newStatus = {};
+    list(ch.versions).forEach(function (v) {
+      const row = verById[v.id];
+      if (!row) return;
+      wanted[v.id] = v;
+      const from = oldStatus[v.id];
+      const to = STATUSES.indexOf(v.status) === -1 ? from : v.status;
+      newStatus[v.id] = from;
+      if (to === from) return;
+      if (FORWARD[from] === to) {
+        if ((to === 'done' || to === 'final') && !admin) return reject(to === 'done' ? '최종 선택은 Admin만 할 수 있습니다.' : '최종 확정은 Admin만 할 수 있습니다.');
+        if (to === 'done' && !db.experiments.rows.some(function (e) { return e.id === v.finalExpId && e.version_id === v.id && alive_(e) && e.letter !== FINAL; })) return reject('최종안으로 고른 실험안을 찾을 수 없습니다.');
+        newStatus[v.id] = to;
+      } else if (FORWARD[to] === from && from !== 'draft') {
+        newStatus[v.id] = to;
+      } else reject('단계를 그렇게 바꿀 수 없습니다. 화면을 새로고침해 주세요.');
+    });
+    // 그 버전에서 지금 이 작업을 해도 되는 단계인지 (바꾸기 전 단계와 바꾼 뒤 단계 중 하나라도 맞으면 된다)
+    const stageOk = function (versionId, allowed) {
+      if (isNewVersion[versionId]) return true;
+      return allowed.indexOf(oldStatus[versionId]) !== -1 || allowed.indexOf(newStatus[versionId] || oldStatus[versionId]) !== -1;
+    };
+    const STAGE_MSG = '지금 단계에서는 고칠 수 없는 내용이어서 반영하지 못했습니다.';
+
+    // 3. 삭제 → 휴지통
+    const rm = ch.removed || {};
+    list(rm.versions).forEach(function (id) {
+      const v = verById[id];
+      if (!v) return;
+      trash(v, 'V' + v.no);
+      delete verById[id];
+    });
+    list(rm.designs).forEach(function (id) {
+      const d = find('designs', id);
+      if (!d) return;
+      if (!stageOk(d.version_id, ['design', 'draft'])) return reject(STAGE_MSG);
+      if (lockedMsg(id)) return reject(lockedMsg(id));
+      trash(d, 'V' + verById[d.version_id].no + ' · 실험 설계안 · ' + (d.type === 'file' ? d.file_name : d.title || '제목 없음'));
+      touched[d.version_id] = true;
+    });
+    list(rm.experiments).forEach(function (id) {
+      const e = find('experiments', id);
+      if (!e || e.letter === FINAL) return;
+      if (!stageOk(e.version_id, ['draft'])) return reject(STAGE_MSG);
+      if (lockedMsg(id)) return reject(lockedMsg(id));
+      trash(e, 'V' + verById[e.version_id].no + '-' + e.letter + (e.title ? ' · ' + e.title : ''));
+      touched[e.version_id] = true;
+    });
+    list(rm.comparisons).forEach(function (id) {
+      const c = find('comparisons', id);
+      if (!c) return;
+      if (!stageOk(c.version_id, ['draft'])) return reject(STAGE_MSG);
+      if (lockedMsg(id)) return reject(lockedMsg(id));
+      trash(c, 'V' + verById[c.version_id].no + ' · 비교 이미지 ' + c.no + (c.character ? ' · ' + c.character : ''));
+      touched[c.version_id] = true;
+    });
+
+    // 4. 실험 설계안
+    list(ch.designs).forEach(function (item, i) {
+      const d = item.design || {};
+      const v = verById[item.versionId];
+      if (!v) return;
+      let row = find('designs', d.id);
+      if (row && row.version_id !== v.id) return;
+      if (!row && (!item.isNew || !validId_(d.id) || used[d.id])) return;
+      if (!stageOk(v.id, ['design', 'draft'])) return reject(STAGE_MSG);
+      if (row && lockedMsg(row.id)) return reject(lockedMsg(row.id));
+      const isFile = row ? row.type === 'file' : d.type === 'file';
+      if (!row) {
+        if (isFile && !(d.file && d.file.url)) return;
+        row = {
+          id: d.id, version_id: v.id, sort_order: String(-100000 - i), type: isFile ? 'file' : 'text', created_at: today,
+          file_name: isFile ? str_(d.file.name) : '', file_url: isFile ? str_(d.file.url) : '', deleted_at: '', deleted_by: '', deleted_label: '',
+        };
+        db.designs.rows.push(row);
+        used[d.id] = true;
+      }
+      row.saved = isFile || d.saved !== 'temp' ? 'saved' : 'temp';
+      row.title = isFile ? '' : str_(d.title).slice(0, 100);
+      row.purpose = isFile ? '' : str_(d.purpose);
+      row.body = isFile ? '' : cleanBody_(d.body);
+      touched[v.id] = true;
+    });
+
+    // 5. 실험안 (Vn-Final 포함)
+    list(ch.experiments).forEach(function (item, i) {
+      const e = item.exp || {};
+      const v = verById[item.versionId];
+      if (!v) return;
+      const fields = function (row) {
+        row.title = str_(e.title).slice(0, 100);
+        row.purpose = str_(e.purpose).slice(0, 500);
+        row.format = str_(e.format);
+        row.example = str_(e.example);
+        row.prompt = str_(e.prompt);
+      };
+      if (e.final) {
+        // Vn-Final: 실험완료 단계에서만. 버전마다 하나
+        if (!stageOk(v.id, ['done'])) return;
+        let final = db.experiments.rows.filter(function (r) { return r.version_id === v.id && r.letter === FINAL; })[0];
+        if (final && lockedMsg(final.id)) return reject(lockedMsg(final.id));
+        if (!final) {
+          if (!validId_(e.id) || used[e.id]) return;
+          final = { id: e.id, version_id: v.id, letter: FINAL, saved: 'saved', source_experiment_id: str_(e.sourceId), deleted_at: '', deleted_by: '', deleted_label: '' };
+          db.experiments.rows.push(final);
+          used[e.id] = true;
+        }
+        fields(final);
+        touched[v.id] = true;
+        return;
+      }
+      let row = find('experiments', e.id);
+      if (row && (row.version_id !== v.id || row.letter === FINAL)) return;
+      if (!row && (!item.isNew || !validId_(e.id) || used[e.id])) return;
+      if (!stageOk(v.id, ['draft'])) return reject(STAGE_MSG);
+      if (row && lockedMsg(row.id)) return reject(lockedMsg(row.id));
+      if (!row) {
+        const count = db.experiments.rows.filter(function (r) { return r.version_id === v.id && alive_(r) && r.letter !== FINAL; }).length;
+        if (count >= LETTERS.length) return reject('실험안은 버전마다 ' + LETTERS.length + '개까지 만들 수 있습니다.');
+        row = { id: e.id, version_id: v.id, letter: '', _ord: i, source_experiment_id: '', deleted_at: '', deleted_by: '', deleted_label: '' };
+        db.experiments.rows.push(row);
+        used[e.id] = true;
+      }
+      row.saved = e.saved === 'temp' ? 'temp' : 'saved';
+      fields(row);
+      touched[v.id] = true;
+    });
+
+    // 6. 비교 이미지 (실험안별 이미지와 개별 프롬프트 포함)
+    list(ch.comparisons).forEach(function (c, i) {
+      const v = verById[c.versionId];
+      if (!v) return;
+      let row = find('comparisons', c.id);
+      if (row && row.version_id !== v.id) return;
+      if (!row && (!c.isNew || !validId_(c.id) || used[c.id])) return;
+      if (!stageOk(v.id, ['draft'])) return reject(STAGE_MSG);
+      if (row && lockedMsg(row.id)) return reject(lockedMsg(row.id));
+      if (!row) {
+        row = { id: c.id, version_id: v.id, no: String(100000 + i), deleted_at: '', deleted_by: '', deleted_label: '' };
+        db.comparisons.rows.push(row);
+        used[c.id] = true;
+      }
+      row.character = str_(c.character).slice(0, 100);
+      row.prompt = str_(c.prompt);
+      // 지금 있는 실험안의 칸만 바꿔 쓴다 (휴지통에 있는 실험안의 이미지는 복원할 때를 위해 그대로 둔다)
+      const expIds = {};
+      db.experiments.rows.forEach(function (e) { if (e.version_id === v.id && alive_(e) && e.letter !== FINAL) expIds[e.id] = true; });
+      db.comparison_images.rows = db.comparison_images.rows.filter(function (r) { return !(r.comparison_id === row.id && expIds[r.experiment_id]); });
+      const images = c.images || {};
+      const prompts = c.prompts || {};
+      Object.keys(expIds).forEach(function (expId) {
+        const img = images[expId];
+        const url = img && img.url ? str_(img.url) : '';
+        const prompt = str_(prompts[expId]);
+        if (!url && !prompt.trim()) return;
+        if (url && !/^drive:[A-Za-z0-9_-]+$/.test(url)) return;
+        db.comparison_images.rows.push({ id: newId_('img'), comparison_id: row.id, experiment_id: expId, name: url ? str_(img.name) : '', url: url, prompt: prompt });
+      });
+      touched[v.id] = true;
+    });
+
+    renumber_(db, area);
+
+    // 7. 버전: 대표 설계안, 단계 변경
+    Object.keys(wanted).forEach(function (id) {
+      const row = verById[id];
+      const v = wanted[id];
+      if (!row) return;
+      // 대표 설계안 (실험 설계·실험안 작성 단계에서만 바꾼다)
+      if (v.mainDesign && v.mainDesign !== row.main_design_id && stageOk(id, ['design', 'draft']) && find('designs', v.mainDesign) && find('designs', v.mainDesign).version_id === id) {
+        row.main_design_id = v.mainDesign;
+        touched[id] = true;
+      }
+      const from = oldStatus[id];
+      let to = newStatus[id] || from;
+      if (to === from) return;
+      const cmpIds = {};
+      db.comparisons.rows.forEach(function (c) { if (c.version_id === id) cmpIds[c.id] = true; });
+      if (from === 'draft' && to === 'testing') {
+        // 실험안 후보 확정: 실험안 1개 이상, 임시 저장 없음, 비교 이미지 1개 이상, 빈 이미지 칸 없음
+        const exps = db.experiments.rows.filter(function (e) { return e.version_id === id && alive_(e) && e.letter !== FINAL; });
+        const cmps = db.comparisons.rows.filter(function (c) { return c.version_id === id && alive_(c); });
+        const has = {};
+        db.comparison_images.rows.forEach(function (r) { if (r.url) has[r.comparison_id + ':' + r.experiment_id] = true; });
+        const full = cmps.every(function (c) { return exps.every(function (e) { return has[c.id + ':' + e.id]; }); });
+        if (!exps.length || !cmps.length || !full || exps.some(function (e) { return e.saved === 'temp'; })) {
+          return reject('실험안 후보를 확정할 수 없습니다. 임시 저장 상태인 실험안이나 비어 있는 이미지 칸이 있는지 확인해 주세요.');
+        }
+      } else if (from === 'testing' && to === 'draft') {
+        // 전단계로 돌아가기: 투표·의견을 모두 지운다 (기록으로 남기지 않는다)
+        db.votes.rows = db.votes.rows.filter(function (r) { return !cmpIds[r.comparison_id]; });
+        db.opinions.rows = db.opinions.rows.filter(function (r) { return !cmpIds[r.comparison_id]; });
+      } else if (from === 'testing' && to === 'done') {
+        row.final_experiment_id = v.finalExpId;
+      } else if (from === 'done' && to === 'testing') {
+        db.experiments.rows = db.experiments.rows.filter(function (e) { return !(e.version_id === id && e.letter === FINAL); });
+        row.final_experiment_id = '';
+      } else if (from === 'done' && to === 'final') {
+        if (!db.experiments.rows.some(function (e) { return e.version_id === id && e.letter === FINAL; })) return reject('최종본(Final)이 없어 확정할 수 없습니다.');
+        row.confirmed_at = today;
+      } else if (from === 'final' && to === 'done') {
+        row.confirmed_at = '';
+      }
+      row.status = to;
+      touched[id] = true;
+    });
+    // 최종본 없이 실험완료가 된 버전이 생기지 않게 한다 (Final 을 만들지 못한 경우 되돌린다)
+    Object.keys(verById).forEach(function (id) {
+      const row = verById[id];
+      if (row.status === 'done' && oldStatus[id] === 'testing' && !db.experiments.rows.some(function (e) { return e.version_id === id && e.letter === FINAL; })) {
+        row.status = 'testing';
+        row.final_experiment_id = '';
+        reject('최종본(Final)을 만들지 못해 의견수렴중으로 되돌렸습니다.');
+      }
+      if (touched[id]) row.updated_at = today;
+    });
+
+    writeAll_(db);
+    return { ok: true, rev: bumpRev_(p.tab), versions: buildVersions_(db, area), locks: locksOut_(p.tab, user), rejected: rejected };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// ---------- 휴지통 ----------
+// 삭제한 버전·실험 설계안·실험안·비교 이미지는 deleted_at 이 채워진 채 시트에 남는다. 복원하면 맨 뒤 번호가 된다.
+// 버전과 함께 지워진 것(설계안, 실험안, 비교 이미지, 투표, 의견)은 따로 표시하지 않고 버전을 따라 숨겨지고, 버전을 복원하면 함께 돌아온다.
+const RESTORE_STAGES = { design: ['design', 'draft'], experiment: ['draft'], comparison: ['draft'] };
+const TRASH_TABLES = { version: 'versions', design: 'designs', experiment: 'experiments', comparison: 'comparisons' };
+const STAGE_LABEL = { design: '실험 설계', draft: '실험안 작성', testing: '의견수렴중', done: '실험완료', final: '최종' };
+
+function trashItems_(db, area) {
+  const items = [];
+  const versions = {};
+  renumber_(db, area).forEach(function (v) { versions[v.id] = v; });
+  db.versions.rows.forEach(function (v) {
+    if (!alive_(v) && inArea_(area)(v)) items.push({ type: 'version', id: v.id, label: (v.deleted_label || '버전') + ' 버전 전체', by: v.deleted_by, at: v.deleted_at, can: true, why: '' });
+  });
+  ['design', 'experiment', 'comparison'].forEach(function (type) {
+    db[TRASH_TABLES[type]].rows.forEach(function (r) {
+      const v = versions[r.version_id];
+      if (alive_(r) || !v) return;
+      let why = '';
+      if (RESTORE_STAGES[type].indexOf(v.status) === -1) why = 'V' + v.no + '이(가) ' + STAGE_LABEL[v.status] + ' 단계여서 복원할 수 없습니다.';
+      else if (type === 'experiment' && db.experiments.rows.filter(function (e) { return e.version_id === v.id && alive_(e) && e.letter !== FINAL; }).length >= LETTERS.length) why = '실험안이 이미 ' + LETTERS.length + '개입니다.';
+      items.push({ type: type, id: r.id, label: r.deleted_label || r.id, by: r.deleted_by, at: r.deleted_at, can: !why, why: why });
+    });
+  });
+  return items.sort(function (a, b) { return a.at < b.at ? 1 : a.at > b.at ? -1 : 0; });
+}
+
+function listTrash_(p) {
+  return { ok: true, items: trashItems_(readAll_(), area_(p.tab)) };
+}
+
+/** payload: { tab, type, id } → 복원하고 최신 내용과 휴지통 목록을 돌려준다 (Editor · Admin) */
+function restore_(p, user) {
+  const area = area_(p.tab);
+  const lock = LockService.getScriptLock();
+  lock.waitLock(25000);
+  try {
+    const db = readAll_();
+    const item = trashItems_(db, area).filter(function (x) { return x.type === p.type && x.id === p.id; })[0];
+    if (!item) throw fail_('휴지통에서 찾을 수 없습니다.');
+    if (!item.can) throw fail_(item.why);
+    const row = db[TRASH_TABLES[item.type]].rows.filter(function (r) { return r.id === item.id; })[0];
+    row.deleted_at = '';
+    row.deleted_by = '';
+    row.deleted_label = '';
+    // 맨 뒤 번호로
+    if (item.type === 'version' || item.type === 'comparison') row.no = '200000';
+    if (item.type === 'experiment') { row.letter = ''; row._ord = 0; }
+    renumber_(db, area).forEach(function (v) { if (v.id === row.id || v.id === row.version_id) v.updated_at = today_(); });
+    writeAll_(db);
+    return { ok: true, rev: bumpRev_(p.tab), versions: buildVersions_(db, area), locks: locksOut_(p.tab, user), items: trashItems_(db, area) };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/**
+ * 행과 그에 딸린 행, Drive 파일을 완전히 지운다. sel: { versions: {id:true}, designs, experiments, comparisons }
+ * Drive 파일은 남은 행 어디에서도 쓰지 않을 때만 지운다 (Drive 휴지통으로 보낸다).
+ */
+function purge_(db, sel) {
+  const ver = sel.versions || {};
+  const des = sel.designs || {};
+  const exp = sel.experiments || {};
+  const cmp = sel.comparisons || {};
+  db.designs.rows.forEach(function (r) { if (ver[r.version_id]) des[r.id] = true; });
+  db.experiments.rows.forEach(function (r) { if (ver[r.version_id]) exp[r.id] = true; });
+  db.comparisons.rows.forEach(function (r) { if (ver[r.version_id]) cmp[r.id] = true; });
+  const urls = {};
+  db.designs.rows.forEach(function (r) { if (des[r.id] && r.file_url) urls[r.file_url] = true; });
+  const goneImage = function (r) { return cmp[r.comparison_id] || exp[r.experiment_id]; };
+  db.comparison_images.rows.forEach(function (r) { if (goneImage(r) && r.url) urls[r.url] = true; });
+
+  db.versions.rows = db.versions.rows.filter(function (r) { return !ver[r.id]; });
+  db.designs.rows = db.designs.rows.filter(function (r) { return !des[r.id]; });
+  db.experiments.rows = db.experiments.rows.filter(function (r) { return !exp[r.id]; });
+  db.comparisons.rows = db.comparisons.rows.filter(function (r) { return !cmp[r.id]; });
+  db.comparison_images.rows = db.comparison_images.rows.filter(function (r) { return !goneImage(r); });
+  db.votes.rows = db.votes.rows.filter(function (r) { return !cmp[r.comparison_id] && !exp[r.experiment_id]; });
+  db.opinions.rows = db.opinions.rows.filter(function (r) { return !cmp[r.comparison_id]; });
+
+  db.designs.rows.forEach(function (r) { delete urls[r.file_url]; });
+  db.comparison_images.rows.forEach(function (r) { delete urls[r.url]; });
+  Object.keys(urls).forEach(function (url) {
+    if (url.indexOf('drive:') !== 0) return;
+    try { DriveApp.getFileById(url.slice(6)).setTrashed(true); } catch (e) { console.warn('파일을 지우지 못했습니다: ' + url); }
+  });
+}
+
+/** 그 영역의 휴지통을 비운다 (Admin 만). 되돌릴 수 없다. payload: { tab } */
+function emptyTrash_(p, user) {
+  const area = area_(p.tab);
+  const lock = LockService.getScriptLock();
+  lock.waitLock(25000);
+  try {
+    const db = readAll_();
+    const sel = { versions: {}, designs: {}, experiments: {}, comparisons: {} };
+    trashItems_(db, area).forEach(function (x) { sel[TRASH_TABLES[x.type]][x.id] = true; });
+    purge_(db, sel);
+    writeAll_(db);
+    return { ok: true, rev: bumpRev_(p.tab), versions: buildVersions_(db, area), locks: locksOut_(p.tab, user), items: [] };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// ---------- BYK 하위 항목 (추가·이름 변경·삭제는 Admin 만) ----------
+function subsOut_(table, user) {
+  const sorted = table.rows.slice().sort(function (a, b) { return num_(a, b, 'sort_order'); });
+  return {
+    ok: true,
+    subs: sorted.filter(alive_).map(function (s) { return { id: s.id, name: s.name }; }),
+    trashed: user.role === 'Admin' ? sorted.filter(function (s) { return !alive_(s); }).map(function (s) { return { id: s.id, name: s.name, by: s.deleted_by, at: s.deleted_at }; }) : [],
+  };
+}
+
+function listSubs_(user) {
+  return subsOut_(subsTable_(), user);
+}
+
+/** payload: { op: "add" | "rename" | "delete" | "restore" | "purge", id, name } → 최신 항목 목록 */
+function editSub_(p, user) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(25000);
+  try {
+    const table = subsTable_();
+    const row = table.rows.filter(function (s) { return s.id === p.id; })[0];
+    const name = str_(p.name).trim();
+    const checkName = function () {
+      if (!name || name.length > 50) throw fail_('항목 이름은 1~50자로 입력해 주세요.');
+      if (name.indexOf('/') !== -1) throw fail_('항목 이름에 / 는 쓸 수 없습니다.');
+      if (table.rows.some(function (s) { return s !== row && s.name === name; })) throw fail_('같은 이름의 항목이 이미 있습니다 (휴지통 포함).');
+    };
+    if (p.op === 'add') {
+      checkName();
+      const last = table.rows.reduce(function (m, s) { return Math.max(m, Number(s.sort_order) || 0); }, 0);
+      table.rows.push({ id: newId_('sub'), name: name, sort_order: String(last + 1), deleted_at: '', deleted_by: '' });
+    } else if (!row) {
+      throw fail_('항목을 찾을 수 없습니다. 화면을 새로고침해 주세요.');
+    } else if (p.op === 'rename') {
+      checkName();
+      if (name !== row.name) {
+        // 그 항목의 버전(휴지통 포함)이 새 이름을 따라가게 한다
+        const versions = readTable_('versions');
+        versions.rows.forEach(function (v) { if (v.tab === 'byk' && v.sub === row.name) v.sub = name; });
+        writeTable_(versions, versions.rows);
+        PropertiesService.getScriptProperties().setProperty('rev:byk/' + name, String(getRev_('byk/' + row.name) + 1));
+        row.name = name;
+      }
+    } else if (p.op === 'delete') {
+      row.deleted_at = now_();
+      row.deleted_by = user.name;
+    } else if (p.op === 'restore') {
+      row.deleted_at = '';
+      row.deleted_by = '';
+    } else if (p.op === 'purge') {
+      // 휴지통에 있는 항목과 그 항목의 버전 전체를 완전히 지운다
+      if (alive_(row)) throw fail_('휴지통에 있는 항목만 완전히 지울 수 있습니다.');
+      const db = readAll_();
+      const sel = { versions: {} };
+      db.versions.rows.forEach(function (v) { if (v.tab === 'byk' && v.sub === row.name) sel.versions[v.id] = true; });
+      purge_(db, sel);
+      db.byk_subs.rows = table.rows.filter(function (s) { return s !== row; });
+      writeAll_(db);
+      return subsOut_({ rows: db.byk_subs.rows }, user);
+    } else throw fail_('알 수 없는 요청입니다.');
+    writeTable_(table, table.rows);
     SpreadsheetApp.flush();
-    return { ok: true, rev: bumpRev_(p.tab) };
+    return subsOut_(table, user);
   } finally {
     lock.releaseLock();
   }
@@ -609,18 +1128,18 @@ function saveArea_(p) {
 /** 비교 이미지와 그 버전을 찾고, 의견수렴중(testing)인지 확인한다. */
 function votingContext_(db, p) {
   const area = area_(p.tab);
-  const cmp = db.comparisons.rows.filter(function (c) { return c.id === p.comparisonId; })[0];
-  const version = cmp && db.versions.rows.filter(function (v) { return v.id === cmp.version_id; })[0];
-  if (!version || version.tab !== area.tab || (version.sub || '') !== area.sub) throw fail_('비교 이미지를 찾을 수 없습니다. 화면을 새로고침해 주세요.');
+  const cmp = db.comparisons.rows.filter(function (c) { return c.id === p.comparisonId && alive_(c); })[0];
+  const version = cmp && db.versions.rows.filter(function (v) { return v.id === cmp.version_id && alive_(v); })[0];
+  if (!version || !inArea_(area)(version)) throw fail_('비교 이미지를 찾을 수 없습니다. 화면을 새로고침해 주세요.');
   if (version.status !== 'testing') throw fail_('의견수렴이 마감되었거나 아직 시작되지 않았습니다. 화면을 새로고침해 주세요.');
   const letterOf = {};
-  db.experiments.rows.forEach(function (e) { if (e.version_id === version.id) letterOf[e.id] = e.letter; });
+  db.experiments.rows.forEach(function (e) { if (e.version_id === version.id && alive_(e)) letterOf[e.id] = e.letter; });
   return { cmp: cmp, letterOf: letterOf };
 }
 
-function votingResult_(db, ctx) {
+function votingResult_(db, ctx, tab) {
   const mine = function (r) { return r.comparison_id === ctx.cmp.id; };
-  return { ok: true, votes: votesOut_(db.votes.rows.filter(mine), ctx.letterOf), opinions: opinionsOut_(db.opinions.rows.filter(mine)) };
+  return { ok: true, rev: bumpRev_(tab), votes: votesOut_(db.votes.rows.filter(mine), ctx.letterOf), opinions: opinionsOut_(db.opinions.rows.filter(mine)) };
 }
 
 /** payload: { tab, comparisonId, letter, on } → 그 비교 이미지의 최신 투표·의견 */
@@ -639,7 +1158,7 @@ function vote_(p, user) {
     if (p.on) rows.push({ id: newId_('vote'), comparison_id: ctx.cmp.id, experiment_id: expId, user_id: user.id, name: user.name, at: today_() });
     writeTable_(db.votes, rows);
     db.votes.rows = rows;
-    return votingResult_(db, ctx);
+    return votingResult_(db, ctx, p.tab);
   } finally {
     lock.releaseLock();
   }
@@ -663,7 +1182,57 @@ function opinion_(p, user) {
     }
     writeTable_(db.opinions, rows);
     db.opinions.rows = rows;
-    return votingResult_(db, ctx);
+    return votingResult_(db, ctx, p.tab);
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// ---------- 계정 관리 (Admin 메뉴) ----------
+// Permission = 승인된 계정(activate = TRUE)의 권한. 그 밖(승인 대기, 반려)은 빈칸으로 본다.
+const PERMISSIONS = ['Admin', 'Editor', 'Viewer'];
+
+function usersOut_(sheet, col) {
+  const lastRow = sheet.getLastRow();
+  const users = [];
+  if (lastRow > 1) {
+    sheet.getRange(2, 1, lastRow - 1, sheet.getLastColumn()).getValues().forEach(function (row) {
+      const id = String(row[col.id]).trim().toLowerCase();
+      if (!id) return;
+      const role = String(row[col.role]).trim();
+      const active = String(row[col.activate]).trim().toUpperCase() === 'TRUE';
+      users.push({ id: id, name: unsafe_(String(row[col.name])), permission: active ? (PERMISSIONS.indexOf(role) === -1 ? 'Viewer' : role) : '', requested: active ? '' : role });
+    });
+  }
+  return { ok: true, users: users };
+}
+
+function listUsers_() {
+  const sheet = usersSheet_();
+  return usersOut_(sheet, userColumns_(sheet));
+}
+
+/** payload: { id, permission: "Admin" | "Editor" | "Viewer" | "" } → 최신 계정 목록. 지정하면 승인, 빈칸이면 승인 대기로 돌린다. */
+function setPermission_(p, user) {
+  const id = str_(p.id).trim().toLowerCase();
+  const permission = str_(p.permission);
+  if (permission && PERMISSIONS.indexOf(permission) === -1) throw fail_('알 수 없는 권한입니다.');
+  if (id === user.id) throw fail_('자기 계정의 권한은 바꿀 수 없습니다.');
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const sheet = usersSheet_();
+    const col = userColumns_(sheet);
+    const found = findUser_(sheet, col, id);
+    if (!found) throw fail_('계정을 찾을 수 없습니다.');
+    if (permission) {
+      sheet.getRange(found.rowIndex, col.role + 1).setValue(permission);
+      sheet.getRange(found.rowIndex, col.activate + 1).setValue(true);
+    } else {
+      sheet.getRange(found.rowIndex, col.activate + 1).setValue('');
+    }
+    SpreadsheetApp.flush();
+    return usersOut_(sheet, col);
   } finally {
     lock.releaseLock();
   }
@@ -671,7 +1240,7 @@ function opinion_(p, user) {
 
 // ---------- 파일 ----------
 /**
- * 파일을 Drive 폴더에 올린다 (Editor 만).
+ * 파일을 Drive 폴더에 올린다 (Editor · Admin).
  * payload: { kind: "image" | "design", name, mime, data(base64) } → { ok, name, url: "drive:<파일 ID>" }
  */
 function upload_(p) {

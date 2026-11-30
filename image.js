@@ -1,9 +1,9 @@
 // Feature / BYK / Gen Prompt 화면: 영역별 프롬프트 버전과 실험 관리 (프로토타입)
 // 세 영역은 같은 화면을 쓰고 데이터만 따로 가진다. 사이드바와 Home 의 버튼으로 오간다 (코드에서는 영역을 tab 이라 부른다).
-// BYK 는 하위 항목(BYK_SUBS) 10개로 나뉘고, 항목마다 같은 화면을 쓰며 데이터를 따로 가진다 (tab 값: "byk/항목"). 항목 드롭다운은 app.js 가 그린다.
+// BYK 는 하위 항목(BYK_SUBS)으로 나뉘고, 항목마다 같은 화면을 쓰며 데이터를 따로 가진다 (tab 값: "byk/항목"). 항목 드롭다운과 항목 관리는 app.js 가 그린다.
 //
-// 데이터는 메모리에만 있다. 새로고침하면 샘플 데이터로 돌아간다.
-// 실제 구현에서는 아래 state 구조를 API 로 읽고 쓰면 된다 (HANDOFF.md 참고).
+// Apps Script 웹 앱에서는 서버(스프레드시트)에 저장하고, 정적 사이트에서는 메모리의 샘플 데이터로 동작한다 (HANDOFF.md 참고).
+// 권한: Viewer 는 투표·의견만, Editor 는 작성과 의견수렴중까지의 진행, Admin 은 여기에 더해 최종 선택·최종 확정·휴지통 비우기.
 //
 // 버전 진행 단계(status):
 //   실험 설계(design) → 실험안 작성(draft) → 의견수렴중(testing) → 실험완료(done) → 최종(final)
@@ -12,15 +12,15 @@
 //   실험 설계    실험 설계안을 여러 개 올린다 ('+ 실험 설계안' → 파일 첨부 / 직접 작성). 목록에서 대표 설계안을 고른다
 //   실험안 작성  실험안(A~J)을 추가·작성(임시저장 / 저장)·삭제하고, 그 아래 '비교 이미지'에 실험안별 이미지를 올린다.
 //                '실험안 후보 확정' → 의견수렴중 (비교 이미지가 하나 이상이고 빈 이미지 칸이 없어야 한다)
-//   의견수렴중   비교 이미지마다 실험안 이미지에 투표(여러 개 가능)하고 의견(선택)을 남긴다. '최종 선택' → 목록에서 고르기 → '확정' → 실험완료 (최종안 사본 Vn-Final 생성)
-//   실험완료     Vn-Final 을 다듬고 '최종 확정' → 최종
+//   의견수렴중   비교 이미지마다 실험안 이미지에 투표(여러 개 가능)하고 의견(선택)을 남긴다. '최종 선택'(Admin) → 목록에서 고르기 → '확정' → 실험완료 (최종안 사본 Vn-Final 생성)
+//   실험완료     Vn-Final 을 다듬고 '최종 확정'(Admin) → 최종. 아래에 최종 선택된 실험안의 이미지를 모아 보여준다
 //   최종         모두 읽기 전용. '새 버전으로 사본 생성'(최종본 하나를 새 버전의 A안으로)과 '전단계로 돌아가기'만 가능
 //
 // 상태바에서 지나온 단계를 누르면 그 단계 화면을 볼 수 있다 (보는 단계 = view).
 // 의견수렴중이 되면 실험 설계·실험안 작성은 보기 전용이 되고, 지나간 단계는 모두 보기 전용이다.
 // 보기 전용으로 잠긴 단계는 상태바의 단계 이름 옆에 자물쇠 아이콘이 붙는다.
 //
-// 버전·실험안을 삭제하면 번호를 다시 매긴다 (V1 삭제 → V2 가 V1, 실험 B 삭제 → C 가 B).
+// 버전·실험안을 삭제하면 번호를 다시 매긴다 (V1 삭제 → V2 가 V1, 실험 B 삭제 → C 가 B). 삭제한 것은 휴지통으로 가고 복원할 수 있다.
 (function () {
   "use strict";
 
@@ -32,7 +32,7 @@
   const uid = (prefix) => `${prefix}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 
   // BYK 의 하위 항목. 항목마다 Feature · Gen Prompt 와 같은 화면을 쓰고 데이터를 따로 가진다
-  const BYK_SUBS = [
+  const DEFAULT_SUBS = [
     "INPUT_SAFETY_CHECK",
     "CHARACTER_EXTRACTION",
     "COVER_ENHANCE",
@@ -44,6 +44,8 @@
     "IMAGE_VALIDATOR",
     "IMAGE_SAFETY_CHECK",
   ];
+  // 지금 쓰는 항목 목록. Admin 이 추가·이름 변경·삭제할 수 있다 (app.js 가 setSubs 로 바꾼다)
+  const BYK_SUBS = DEFAULT_SUBS.slice();
   const TABS = [
     { key: "feature", label: "Feature" },
     // singlePrompt: 실험안의 '프롬프트 형식'·'프롬프트 예시' 대신 '프롬프트' 입력창 하나만 쓴다
@@ -71,6 +73,8 @@
   };
   const UNSAVED_MESSAGE =
     "저장되지 않은 실험안이 있습니다. 페이지에서 벗어나시면 작성된 내용이 사라질 수 있습니다. 페이지에서 벗어나시겠습니까?";
+  const UNSAVED_DESIGN_MESSAGE =
+    "저장되지 않은 실험 설계안이 있습니다. 페이지에서 벗어나시면 작성된 내용이 사라질 수 있습니다. 페이지에서 벗어나시겠습니까?";
 
   const STATUSES = [
     { key: "design", label: "실험 설계" },
@@ -357,6 +361,7 @@
     }
     else if (cmd === "hr") rteInsertRule(body);
     ctx.designForm.body = body.innerHTML;
+    ctx.designForm.dirty = true;
     rteSync();
   }
 
@@ -418,6 +423,11 @@
   const DESIGN_TYPES = { file: "파일 첨부", text: "직접 작성" };
   const designTitle = (d) => (d.type === "file" ? d.file.name : d.title);
   const mainDesign = (v) => v.designs.find((d) => d.id === v.mainDesign) || null;
+  // 대표 설계안의 제목 (파일 첨부는 파일명). 실험안 작성부터의 화면 상단과 버전 드롭다운에 보여준다
+  const mainTitle = (v) => {
+    const d = mainDesign(v);
+    return d ? designTitle(d) || "제목 없음" : "";
+  };
 
   // ---------- 샘플 데이터 ----------
   function sampleImage(hue, text) {
@@ -571,16 +581,33 @@
     ];
   }
 
-  // tabKey → { versions, selected: 버전 index | null(최신), view: 보고 있는 단계 | null(진행 단계), exp: 열어 본 실험 letter | null(전체보기) }
-  // 데이터를 따로 가지는 단위: feature, gen-prompt, 그리고 BYK 의 하위 항목마다 하나 (키: "byk/INPUT_SAFETY_CHECK")
-  const AREAS = TABS.flatMap((t) => (t.subs ? t.subs.map((sub) => ({ key: `${t.key}/${sub}`, label: sub, singlePrompt: !!t.singlePrompt })) : [t]));
-  const AREA_BY_KEY = Object.fromEntries(AREAS.map((a) => [a.key, a]));
-  const usesSinglePrompt = () => !!AREA_BY_KEY[ctx.tab].singlePrompt;
-  // 서버를 쓸 때는 화면에 들어갈 때 불러온다 (loaded: 불러왔는지, rev: 서버의 저장 번호, error: 불러오기 오류)
-  const emptyArea = () => ({ versions: [], selected: null, view: null, exp: null, rev: 0, loaded: false, error: "" });
-  const state = Object.fromEntries(
-    AREAS.map((t, i) => [t.key, LIVE ? emptyArea() : { versions: seed(t.label, 140 + i * 70, t.singlePrompt), selected: null, view: null, exp: null }])
-  );
+  // 영역(tab)마다 따로 가지는 상태. 영역: feature, gen-prompt, 그리고 BYK 의 하위 항목마다 하나 (키: "byk/INPUT_SAFETY_CHECK")
+  //   versions   버전 목록          selected  고른 버전 index | null(최신)
+  //   view       보고 있는 단계 | null(진행 단계)      exp  열어 본 실험안 letter | null(전체보기)
+  //   서버를 쓸 때: loaded(불러왔는지), rev(서버의 저장 번호), error, synced(서버가 아는 내용의 사본), removed(아직 보내지 않은 삭제),
+  //                gen(고칠 때마다 올라가는 번호), locks(다른 사람·내가 건 수정 잠금), behind(서버 내용을 다시 받아야 함), stale(화면을 다시 그려야 함)
+  //   시연용: trash(휴지통)
+  const isByk = (key) => key.startsWith("byk/");
+  const usesSinglePrompt = () => isByk(ctx.tab);
+  const newRemoved = () => ({ versions: [], designs: [], experiments: [], comparisons: [] });
+  const emptyArea = () => ({
+    versions: [], selected: null, view: null, exp: null,
+    rev: 0, loaded: false, error: "", synced: [], removed: newRemoved(), gen: 0, locks: [], behind: false, stale: false, trash: [],
+  });
+  const state = {};
+  function areaState(key) {
+    if (!state[key]) {
+      state[key] = emptyArea();
+      if (!LIVE) {
+        // 시연용 샘플: Feature, Gen Prompt, 처음부터 있던 BYK 항목에만 넣는다 (새로 만든 항목은 비어 있다)
+        const sub = isByk(key) ? key.slice(4) : null;
+        const order = sub ? DEFAULT_SUBS.indexOf(sub) + 1 : key === "feature" ? 0 : DEFAULT_SUBS.length + 1;
+        const seeded = !sub || order > 0;
+        Object.assign(state[key], { loaded: true, versions: seeded ? seed(sub || TABS.find((t) => t.key === key).label, 140 + order * 70, !!sub) : [] });
+      }
+    }
+    return state[key];
+  }
 
   // ---------- 화면 ----------
   // ctx: { container, tab, canEdit, user, openModal, closeModal } + 화면에만 있는 임시 상태
@@ -591,8 +618,13 @@
   //   checked     '실험안 후보 확정'을 눌렀지만 넘어가지 못한 상태 (이유와 해당 위치를 강조한다)
   //   designMenu / designForm / designError   실험 설계안 추가 메뉴 / 직접 작성 폼 / 파일 형식 오류
   let ctx = null;
+  // 모달 열기·닫기 (app.js 가 init 으로 넘겨준다)
+  let ui = { openModal() {}, closeModal() {} };
+  const init = (options) => {
+    ui = options;
+  };
 
-  const tabState = () => state[ctx.tab];
+  const tabState = () => areaState(ctx.tab);
   const currentIndex = () => tabState().selected ?? tabState().versions.length - 1;
   const currentVersion = () => tabState().versions[currentIndex()];
   // 보고 있는 단계. 진행 단계보다 뒤는 볼 수 없다
@@ -606,7 +638,8 @@
     return currentVersion().experiments.find((e) => e.letter === letter);
   };
 
-  // 단계별 권한. 지나간 단계는 보기 전용이고, 의견수렴중부터는 실험 설계·실험안 작성도 보기 전용이다. (Viewer 는 투표만 가능)
+  // 단계별 권한. 지나간 단계는 보기 전용이고, 의견수렴중부터는 실험 설계·실험안 작성도 보기 전용이다.
+  // Viewer 는 투표·의견만, 최종 선택과 최종 확정은 Admin 만 할 수 있다 (ctx.canEdit: Editor · Admin, ctx.isAdmin: Admin)
   const at = (view, ...statuses) => {
     const v = currentVersion();
     return !!v && viewOf(v) === view && statuses.includes(v.status);
@@ -615,8 +648,9 @@
     editDesign: () => ctx.canEdit && at("design", "design", "draft"),
     editDraft: () => ctx.canEdit && at("draft", "draft"),
     vote: () => !!ctx.user && at("testing", "testing"),
-    pickFinal: () => ctx.canEdit && at("testing", "testing"),
+    pickFinal: () => ctx.isAdmin && at("testing", "testing"),
     editFinal: () => ctx.canEdit && at("done", "done"),
+    confirmFinal: () => ctx.isAdmin && at("done", "done"),
     // 전단계로 돌아가기: 진행 중인 단계(의견수렴중·실험완료·최종) 화면에서만
     goBack: () => ctx.canEdit && (at("testing", "testing") || at("done", "done") || at("final", "final")),
   };
@@ -625,8 +659,9 @@
   const LOCK_FROM = { design: "testing", draft: "testing", testing: "done", done: "final", final: "final" };
   const isLocked = (v, key) => stageIdx(v.status) >= stageIdx(LOCK_FROM[key]);
   const isEditing = (e) => !!ctx.editor && ctx.editor.data === e;
-  const canEditCard = (e) => (e.letter === FINAL ? can.editFinal() : isEditing(e));
-  const hasUnsaved = () => !!(ctx && ctx.editor && ctx.editor.dirty);
+  const canEditCard = (e) => (e.letter === FINAL ? can.editFinal() && !lockedBy(e.id) : isEditing(e));
+  // 저장하지 않고 벗어나면 사라지는 내용이 있는지 (실험안 작성 페이지, 실험 설계안 직접 작성 페이지)
+  const hasUnsaved = () => !!ctx && !!((ctx.editor && ctx.editor.dirty) || (ctx.designForm && ctx.designForm.dirty));
 
   const TRASH =
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></svg>';
@@ -648,9 +683,25 @@
     designError: null,
   };
 
+  // 열어 둔 수정 페이지(실험안, 실험 설계안)를 닫고 그 수정 잠금을 푼다
+  function dropDrafts() {
+    if (ctx.editor) release(ctx.editor.data.id);
+    if (ctx.designForm && ctx.designForm.id) release(ctx.designForm.id);
+    ctx.editor = null;
+    ctx.designForm = null;
+  }
+
   // 버전·탭·단계가 바뀔 때 화면에만 있는 임시 상태를 지운다
   function resetView() {
+    dropDrafts();
     Object.assign(ctx, VIEW_DEFAULTS, { opinionDraft: {} });
+  }
+
+  // 다른 메뉴(Home, Admin 등)로 나갈 때 app.js 가 부른다
+  function leave() {
+    if (!ctx) return;
+    dropDrafts();
+    tabState().exp = null;
   }
 
   function mount(container, options) {
@@ -664,16 +715,29 @@
   }
 
   // ---------- 서버 연동 (Apps Script 웹 앱에서만) ----------
+  const clone = (x) => JSON.parse(JSON.stringify(x));
+  // 글을 쓰는 중이거나 창(모달)이 열려 있거나 파일을 올리는 중이면, 서버에서 받은 내용으로 화면을 바꾸지 않고 미룬다
+  const typing = () => {
+    const el = document.activeElement;
+    return !!el && !!ctx && ctx.container.contains(el) && (/^(TEXTAREA|INPUT)$/.test(el.tagName) || el.isContentEditable);
+  };
+  const busy = () => typing() || !!document.querySelector(".modal:not([hidden])") || uploading.size > 0;
+  const refresh = (tab) => {
+    if (!ctx || ctx.tab !== tab) return;
+    if (busy()) areaState(tab).stale = true;
+    else render();
+  };
+
   // 불러오기: 영역에 처음 들어갈 때 그 영역의 버전 전체를 받는다.
   function loadArea(tab) {
-    const ts = state[tab];
+    const ts = areaState(tab);
     ts.error = "";
     ts.loaded = false;
     render();
     server("loadArea", { tab })
       .then((data) => {
         if (!data.ok) throw new Error(data.message);
-        Object.assign(ts, { versions: data.versions, rev: data.rev, loaded: true, selected: null, view: null, exp: null });
+        Object.assign(ts, emptyArea(), { versions: data.versions, synced: clone(data.versions), rev: data.rev, locks: data.locks || [], loaded: true });
       })
       .catch((err) => {
         ts.error = (err && err.message) || "내용을 불러오지 못했습니다.";
@@ -683,8 +747,52 @@
       });
   }
 
-  // 저장: 내용이 바뀌면(touch) 잠깐 기다렸다가 그 영역의 버전 전체를 서버에 보낸다. 요청은 하나씩 차례로 보낸다.
-  // 투표·의견은 여기로 저장하지 않는다 (syncVoting). 다른 사람이 먼저 저장했으면 서버가 최신 내용을 돌려준다.
+  // 서버가 준 최신 내용으로 바꾼다. 보고 있던 버전·실험안은 id 로 다시 찾는다 (번호·글자는 다른 사람의 추가·삭제로 바뀔 수 있다)
+  function adopt(tab, data) {
+    const ts = areaState(tab);
+    const shown = !!ctx && ctx.tab === tab && ts.loaded;
+    const cur = shown ? currentVersion() : null;
+    const openExp = cur && ts.exp ? cur.experiments.find((e) => e.letter === ts.exp) : null;
+    Object.assign(ts, { versions: data.versions, synced: clone(data.versions), rev: data.rev, loaded: true, behind: false, error: "" });
+    if (data.locks) ts.locks = data.locks;
+    const idx = cur ? ts.versions.findIndex((v) => v.id === cur.id) : -1;
+    ts.selected = idx === -1 || idx === ts.versions.length - 1 ? null : idx;
+    if (!shown) return;
+    if (idx === -1) {
+      ts.view = null;
+      ts.exp = null;
+      if (cur) {
+        resetView();
+        toast("보고 있던 버전이 삭제되어 다른 버전으로 이동했습니다.");
+      }
+      return;
+    }
+    const v = ts.versions[idx];
+    if (openExp) {
+      const e = v.experiments.find((x) => x.id === openExp.id);
+      ts.exp = e ? e.letter : null;
+    }
+    const ed = ctx.editor;
+    if (ed && !can.editDraft()) {
+      dropDrafts();
+      toast("단계가 바뀌어 실험안 수정을 닫았습니다.");
+    } else if (ed && ed.isNew) ed.data.letter = LETTERS[v.experiments.length] || ed.data.letter;
+    else if (ed) {
+      const e = v.experiments.find((x) => x.id === ed.data.id);
+      if (e) ed.data.letter = e.letter;
+      else {
+        dropDrafts();
+        toast("수정하던 실험안이 삭제되었습니다.");
+      }
+    }
+    if (ctx.designForm && ctx.designForm.dirty && !can.editDesign()) ctx.designForm.dirty = false;
+    if (ctx.picking && ctx.picking.letter && !v.experiments.some((e) => e.letter === ctx.picking.letter)) ctx.picking.letter = null;
+  }
+
+  // 저장: 내용이 바뀌면(touch) 잠깐 기다렸다가, 서버가 아는 내용(synced)과 달라진 항목만 골라 보낸다 (sync).
+  // 다른 사람이 만든 항목은 보내지 않으므로 서로 덮어쓰지 않고, 두 사람이 거의 동시에 추가한 것은 둘 다 남는다.
+  // 번호(V1.., A.., 비교 이미지 1..)는 서버가 다시 매겨 돌려준다. 삭제는 그때그때 적어 둔 것(removed)만 보낸다.
+  // 요청은 하나씩 차례로 보낸다. 투표·의견은 여기로 저장하지 않는다 (syncVoting).
   const SAVE_DELAY_MS = 1200;
   let saveTimer = null;
   let saveTab = null;
@@ -692,8 +800,59 @@
   let saving = Promise.resolve();
   const isSaving = () => !!saveTimer || inFlight > 0;
 
+  // 비교할 때는 실험안 글자 대신 id 를 쓴다 (글자는 삭제·추가로 바뀐다)
+  const idByLetter = (v) => Object.fromEntries(v.experiments.map((e) => [e.letter, e.id]));
+  const byExpId = (map, ids, keep) =>
+    Object.fromEntries(
+      Object.entries(map || {})
+        .filter(([l]) => ids[l] && (!keep || keep[ids[l]]))
+        .map(([l, x]) => [ids[l], x])
+        .sort(([a], [b]) => (a < b ? -1 : 1))
+    );
+  const packVersion = (v) => ({ id: v.id, status: v.status, mainDesign: v.mainDesign || null, finalExpId: (v.finalLetter && idByLetter(v)[v.finalLetter]) || null });
+  const packDesign = (d) => ({ id: d.id, type: d.type, saved: d.saved, file: d.file || null, title: d.title || "", purpose: d.purpose || "", body: d.body || "" });
+  const packExp = (e, ids) => ({
+    id: e.id, final: e.letter === FINAL, saved: e.saved, title: e.title, purpose: e.purpose, format: e.format, example: e.example, prompt: e.prompt || "",
+    sourceId: e.letter === FINAL ? ids[e.source] || "" : "",
+  });
+  const packCmp = (c, ids, keep) => ({ id: c.id, character: c.character, prompt: c.prompt, images: byExpId(c.images, ids, keep), prompts: byExpId(c.prompts, ids, keep) });
+
+  function diffArea(synced, versions, removed) {
+    const old = Object.fromEntries(synced.map((v) => [v.id, v]));
+    const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+    const index = (list) => Object.fromEntries((list || []).map((x) => [x.id, x]));
+    const ch = { versions: [], designs: [], experiments: [], comparisons: [], removed };
+    versions.forEach((v) => {
+      const o = old[v.id];
+      const ids = idByLetter(v);
+      const oIds = o ? idByLetter(o) : {};
+      const keep = Object.fromEntries(v.experiments.map((e) => [e.id, true]));
+      if (!o) ch.versions.push({ ...packVersion(v), isNew: true });
+      else if (!same(packVersion(v), packVersion(o))) ch.versions.push(packVersion(v));
+      const oDesigns = index(o && o.designs);
+      v.designs.forEach((d) => {
+        const od = oDesigns[d.id];
+        if (!od || !same(packDesign(d), packDesign(od))) ch.designs.push({ versionId: v.id, isNew: !od, design: packDesign(d) });
+      });
+      const oExps = index(o && o.experiments.concat(o.final ? [o.final] : []));
+      v.experiments.concat(v.final ? [v.final] : []).forEach((e) => {
+        const oe = oExps[e.id];
+        if (!oe || !same(packExp(e, ids), packExp(oe, oIds))) ch.experiments.push({ versionId: v.id, isNew: !oe, exp: packExp(e, ids) });
+      });
+      const oCmps = index(o && o.comparisons);
+      v.comparisons.forEach((c) => {
+        const oc = oCmps[c.id];
+        if (!oc || !same(packCmp(c, ids), packCmp(oc, oIds, keep))) ch.comparisons.push({ versionId: v.id, isNew: !oc, ...packCmp(c, ids) });
+      });
+    });
+    return ch;
+  }
+  const hasChanges = (ch) =>
+    ch.versions.length + ch.designs.length + ch.experiments.length + ch.comparisons.length + Object.values(ch.removed).reduce((n, list) => n + list.length, 0) > 0;
+
   function persist() {
     if (!LIVE) return;
+    tabState().gen++;
     if (saveTab && saveTab !== ctx.tab) flushSave();
     saveTab = ctx.tab;
     clearTimeout(saveTimer);
@@ -709,18 +868,37 @@
     inFlight++;
     saving = saving
       .then(() => {
-        const ts = state[tab];
-        return server("saveArea", { tab, baseRev: ts.rev, versions: JSON.parse(JSON.stringify(ts.versions)) }).then((data) => {
-          if (data.ok) ts.rev = data.rev;
-          else if (data.conflict) {
-            Object.assign(ts, { versions: data.versions, rev: data.rev, selected: null, view: null, exp: null });
-            if (ctx.tab === tab) {
-              resetView();
-              render();
+        const ts = areaState(tab);
+        const gen = ts.gen;
+        const snapshot = clone(ts.versions);
+        const removed = ts.removed;
+        const changes = diffArea(ts.synced, snapshot, removed);
+        if (!hasChanges(changes)) return;
+        ts.removed = newRemoved();
+        // 보내지 못했으면 삭제 목록을 되돌려 다음에 다시 보낸다
+        const giveBack = () => Object.keys(removed).forEach((k) => ts.removed[k].push(...removed[k]));
+        return server("sync", { tab, changes }).then(
+          (data) => {
+            if (!data.ok) {
+              giveBack();
+              if (!data.auth) throw new Error(data.message);
+              return;
             }
-            toast(data.message);
-          } else throw new Error(data.message);
-        });
+            if (data.rejected && data.rejected.length) toast(data.rejected[0]);
+            if (ts.gen === gen && !busy()) {
+              adopt(tab, data);
+              refresh(tab);
+            } else {
+              // 그 사이에 더 고쳤거나 글을 쓰는 중: 화면은 그대로 두고, 한가해지면 최신 내용을 받는다 (pollTick)
+              Object.assign(ts, { synced: snapshot, behind: true });
+              if (data.locks) ts.locks = data.locks;
+            }
+          },
+          (err) => {
+            giveBack();
+            throw err;
+          }
+        );
       })
       .catch((err) => toast((err && err.message) || "저장하지 못했습니다. 잠시 후 다시 시도해 주세요."))
       .then(() => {
@@ -728,21 +906,57 @@
       });
   }
 
+  // 다른 사람이 바꾼 내용과 수정 잠금을 주기적으로 받아 온다
+  const POLL_MS = 15000;
+  let polling = false;
+
+  function pollTick() {
+    if (!LIVE || !ctx || !ctx.user || polling || document.hidden || ctx.container.offsetParent === null) return;
+    const tab = ctx.tab;
+    const ts = areaState(tab);
+    if (!ts.loaded) return;
+    if (ts.stale && !busy()) {
+      ts.stale = false;
+      render();
+    }
+    if (isSaving()) return;
+    polling = true;
+    const gen = ts.gen;
+    server("poll", { tab, rev: ts.behind ? -1 : ts.rev })
+      .then((data) => {
+        if (!data.ok) return;
+        const locksChanged = JSON.stringify(data.locks) !== JSON.stringify(ts.locks);
+        ts.locks = data.locks;
+        if (data.versions && ts.gen === gen && !isSaving() && !busy()) adopt(tab, data);
+        else if (data.versions) ts.behind = true;
+        if (data.versions || locksChanged) refresh(tab);
+      })
+      .catch(() => {})
+      .then(() => {
+        polling = false;
+      });
+  }
+  if (LIVE) setInterval(pollTick, POLL_MS);
+
   // 투표·의견: 화면에 먼저 반영하고 서버에 보낸 뒤, 서버가 돌려준 그 비교 이미지의 최신 투표·의견으로 맞춘다
   function syncVoting(c, action, payload) {
     if (!LIVE) return;
     const tab = ctx.tab;
+    const cmpId = c.id;
     flushSave();
     inFlight++;
     saving = saving
-      .then(() => server(action, { tab, comparisonId: c.id, ...payload }))
+      .then(() => server(action, { tab, comparisonId: cmpId, ...payload }))
       .then((data) => {
         if (!data.ok) throw new Error(data.message);
-        c.votes = data.votes;
-        c.opinions = data.opinions;
-        const active = document.activeElement;
-        const typing = active && ctx.container.contains(active) && /^(TEXTAREA|INPUT)$/.test(active.tagName);
-        if (ctx.tab === tab && !typing) render();
+        const ts = areaState(tab);
+        if (data.rev === ts.rev + 1) ts.rev = data.rev;
+        else ts.behind = true;
+        const target = ctx.tab === tab ? findCmp(cmpId) : null;
+        if (!target) return;
+        target.votes = data.votes;
+        target.opinions = data.opinions;
+        if (!typing()) render();
       })
       .catch((err) => {
         toast((err && err.message) || "반영하지 못했습니다.");
@@ -752,6 +966,98 @@
         inFlight--;
       });
   }
+
+  // ---------- 수정 잠금 ----------
+  // 누군가 고치고 있는 대상(실험안, 직접 작성 설계안, 비교 이미지, Vn-Final)은 다른 사람이 들어가거나 고칠 수 없다.
+  //   수정 페이지(실험안, 설계안): 들어갈 때 잠금을 얻고(withLock), 머무는 동안 이어 가고, 나올 때 푼다(release)
+  //   바로 고치는 칸(비교 이미지, Vn-Final): 고치기 시작하면 잠금을 얻고(holdInline), 한동안 손대지 않으면 푼다
+  // 서버는 화면이 이어 가지 않는 잠금을 5분 뒤에 푼다. 시연용(정적 사이트)에서는 잠금이 없다.
+  const held = {}; // 대상 id → { tab, at(얻은 시각), page(수정 페이지 잠금), timer }
+  const INLINE_IDLE_MS = 30000;
+  const lockedBy = (id) => {
+    const l = (tabState().locks || []).find((x) => x.id === id && !x.mine);
+    return l ? l.name : "";
+  };
+  const lockBadge = (id) => {
+    const name = lockedBy(id);
+    return name ? `<span class="badge-lock">${LOCK}${esc(name)} 님이 수정 중</span>` : "";
+  };
+
+  function withLock(id, enter) {
+    if (!LIVE) return enter();
+    const tab = ctx.tab;
+    server("lock", { tab, id })
+      .then((data) => {
+        if (!ctx || ctx.tab !== tab) {
+          if (data.ok) server("unlock", { tab, ids: [id] }).catch(() => {});
+          return;
+        }
+        if (!data.ok) {
+          toast(data.message || "다른 사람이 수정 중입니다.");
+          if (data.locked) {
+            const ts = areaState(tab);
+            ts.locks = (ts.locks || []).filter((x) => x.id !== id).concat([{ id, name: data.name, mine: false }]);
+            render();
+          }
+          return;
+        }
+        held[id] = { tab, at: Date.now(), page: true };
+        enter();
+      })
+      .catch((err) => toast((err && err.message) || "서버에 연결하지 못했습니다."));
+  }
+
+  // 방금 만든 것(새 실험안, 새 설계안)을 계속 고치는 동안 잠가 둔다
+  function holdPage(id) {
+    if (!LIVE || held[id]) return;
+    held[id] = { tab: ctx.tab, at: Date.now(), page: true };
+    server("lock", { tab: ctx.tab, id }).catch(() => {});
+  }
+
+  function holdInline(id) {
+    if (!LIVE) return;
+    const tab = ctx.tab;
+    const h = held[id];
+    if (h) clearTimeout(h.timer);
+    const timer = setTimeout(() => release(id), INLINE_IDLE_MS);
+    if (h && Date.now() - h.at < 60000) {
+      h.timer = timer;
+      return;
+    }
+    held[id] = { tab, at: Date.now(), timer };
+    server("lock", { tab, id })
+      .then((data) => {
+        if (data.ok || !data.locked) return;
+        // 다른 사람이 먼저 고치고 있었다: 방금 고친 것을 버리고 최신 내용을 다시 받는다
+        clearTimeout(timer);
+        delete held[id];
+        if (saveTab === tab) {
+          clearTimeout(saveTimer);
+          saveTimer = null;
+          saveTab = null;
+        }
+        toast(data.message);
+        if (ctx && ctx.tab === tab) loadArea(tab);
+      })
+      .catch(() => {});
+  }
+
+  // 잠금을 푼다. 아직 보내지 않은 저장이 있으면 먼저 보낸 뒤에 푼다
+  function release(id) {
+    const h = held[id];
+    if (!h) return;
+    clearTimeout(h.timer);
+    delete held[id];
+    if (!LIVE) return;
+    if (saveTab === h.tab) flushSave();
+    saving = saving.then(() => server("unlock", { tab: h.tab, ids: [id] })).catch(() => {});
+  }
+  if (LIVE)
+    setInterval(() => {
+      Object.keys(held).forEach((id) => {
+        if (held[id].page) server("lock", { tab: held[id].tab, id }).catch(() => {});
+      });
+    }, 90000);
 
   // 파일 올리기 → { name, url }. 서버를 쓸 때는 Drive 폴더에 올리고 url 은 "drive:<파일 ID>" 가 된다
   const fileCache = {}; // "drive:<ID>" → 화면에서 바로 쓸 수 있는 blob 주소
@@ -808,11 +1114,27 @@
     });
   }
 
-  // 로그아웃하면 불러온 내용을 버린다 (다시 로그인하면 새로 불러온다)
+  // 로그아웃하면 수정 잠금을 풀고 불러온 내용을 버린다 (다시 로그인하면 새로 불러온다)
   function reset() {
-    if (!LIVE) return;
-    AREAS.forEach((a) => Object.assign(state[a.key], emptyArea()));
     if (ctx) resetView();
+    Object.keys(held).forEach(release);
+    if (ctx) ctx.user = null;
+    if (!LIVE) return;
+    flushSave();
+    Object.keys(state).forEach((key) => delete state[key]);
+  }
+
+  // BYK 하위 항목 목록이 바뀌었을 때 (app.js 가 부른다)
+  function setSubs(names) {
+    BYK_SUBS.splice(0, BYK_SUBS.length, ...names);
+  }
+  // 항목 이름이 바뀌면 그 항목의 내용을 새 이름으로 옮긴다 (서버를 쓸 때는 버리고 다시 불러온다)
+  function renameArea(oldKey, newKey) {
+    if (!LIVE) state[newKey] = areaState(oldKey);
+    delete state[oldKey];
+  }
+  function dropArea(key) {
+    delete state[key];
   }
 
   // ---------- 확인 창 ----------
@@ -825,14 +1147,191 @@
     confirmOk.textContent = okLabel;
     confirmOk.className = `btn ${danger ? "btn--danger" : "btn--primary"}`;
     pendingConfirm = onOk;
-    ctx.openModal(confirmModal);
+    ui.openModal(confirmModal);
   }
 
   confirmOk.addEventListener("click", () => {
     const run = pendingConfirm;
     pendingConfirm = null;
-    ctx.closeModal(confirmModal);
+    ui.closeModal(confirmModal);
     if (run) run();
+  });
+
+  // ---------- 안내 창 (확인 버튼만) ----------
+  function alertBox(title, lines) {
+    document.getElementById("alert-title").textContent = title;
+    document.getElementById("alert-list").innerHTML = lines.map((line) => `<li>${esc(line)}</li>`).join("");
+    ui.openModal(document.getElementById("alert-modal"));
+  }
+
+  // ---------- 휴지통 ----------
+  // 삭제한 버전·실험 설계안·실험안·비교 이미지는 휴지통으로 간다. 복원하면 맨 뒤 번호가 된다.
+  //   복원: Editor · Admin. 실험 설계안은 실험 설계·실험안 작성 단계, 실험안·비교 이미지는 실험안 작성 단계의 버전에만 복원할 수 있다
+  //   휴지통 비우기: Admin 만. 되돌릴 수 없다
+  // 서버를 쓸 때는 서버가 목록을 주고 복원한다. 시연용에서는 영역 상태의 trash 에 들고 있다.
+  const trashModal = document.getElementById("trash-modal");
+  const trashList = document.getElementById("trash-list");
+  const trashEmptyBtn = document.getElementById("trash-empty");
+  const TRASH_KIND = { version: "버전", design: "실험 설계안", experiment: "실험안", comparison: "비교 이미지" };
+  const RESTORE_STAGES = { design: ["design", "draft"], experiment: ["draft"], comparison: ["draft"] };
+  let trashItems = null; // null = 불러오는 중
+
+  // 삭제할 때 부른다. 서버를 쓸 때는 삭제 목록에 적어 두었다가 저장할 때 보낸다
+  function trashIt(type, id, label, versionId, payload) {
+    const ts = tabState();
+    if (LIVE) ts.removed[`${type}s`].push(id);
+    else ts.trash.push({ type, id, label, by: ctx.user.name, at: today(), versionId, payload });
+  }
+
+  function localTrashItems() {
+    const ts = tabState();
+    return ts.trash
+      .map((t) => {
+        if (t.type === "version") return { ...t, label: `${t.label} 버전 전체`, can: true, why: "" };
+        const v = ts.versions.find((x) => x.id === t.versionId);
+        if (!v) return null; // 버전이 휴지통에 있으면 버전을 먼저 복원해야 보인다
+        let why = "";
+        if (!RESTORE_STAGES[t.type].includes(v.status)) why = `V${v.no}이(가) ${STATUSES[stageIdx(v.status)].label} 단계여서 복원할 수 없습니다.`;
+        else if (t.type === "experiment" && v.experiments.length >= LETTERS.length) why = `실험안이 이미 ${LETTERS.length}개입니다.`;
+        return { ...t, can: !why, why };
+      })
+      .filter(Boolean)
+      .reverse();
+  }
+
+  function restoreLocal(t) {
+    const ts = tabState();
+    ts.trash = ts.trash.filter((x) => x.id !== t.id);
+    if (t.type === "version") {
+      t.payload.no = ts.versions.length + 1;
+      ts.versions.push(t.payload);
+      return;
+    }
+    const v = ts.versions.find((x) => x.id === t.versionId);
+    const letterOf = Object.fromEntries(v.experiments.map((e) => [e.id, e.letter]));
+    const toLetters = (map) => Object.fromEntries(Object.entries(map).filter(([id]) => letterOf[id]).map(([id, x]) => [letterOf[id], x]));
+    if (t.type === "design") {
+      v.designs.unshift(t.payload);
+      if (!mainDesign(v)) v.mainDesign = t.payload.id;
+    } else if (t.type === "comparison") {
+      v.comparisons.push({ ...t.payload.c, images: toLetters(t.payload.images), prompts: toLetters(t.payload.prompts), votes: [], opinions: [] });
+    } else {
+      const letter = LETTERS[v.experiments.length];
+      v.experiments.push({ ...t.payload.exp, letter });
+      v.comparisons.forEach((c) => {
+        const kept = t.payload.slots[c.id];
+        if (kept && kept.img) c.images[letter] = kept.img;
+        if (kept && kept.prompt) c.prompts[letter] = kept.prompt;
+      });
+    }
+    v.updatedAt = today();
+  }
+
+  function drawTrash(error) {
+    const items = trashItems;
+    trashEmptyBtn.hidden = !ctx.isAdmin;
+    trashEmptyBtn.disabled = !items || !items.length;
+    if (error || !items || !items.length) {
+      trashList.innerHTML = `<p class="trash__empty">${esc(error || (items ? "휴지통이 비어 있습니다." : "불러오는 중입니다…"))}</p>`;
+      return;
+    }
+    trashList.innerHTML = `<ul class="trash__items">${items
+      .map(
+        (x, i) => `
+        <li class="trash__item">
+          <span class="trash__kind trash__kind--${x.type}">${TRASH_KIND[x.type]}</span>
+          <span class="trash__text">
+            <b>${esc(x.label)}</b>
+            <span class="trash__meta">${esc(x.by)} · ${esc(x.at)}</span>
+            ${x.can ? "" : `<span class="trash__why">${esc(x.why)}</span>`}
+          </span>
+          <button type="button" class="btn btn--outline btn--xs" data-restore="${i}" ${x.can && ctx.canEdit ? "" : "disabled"}>복원</button>
+        </li>`
+      )
+      .join("")}</ul>`;
+  }
+
+  function loadTrash() {
+    if (!LIVE) {
+      trashItems = localTrashItems();
+      return drawTrash();
+    }
+    const tab = ctx.tab;
+    flushSave();
+    saving
+      .then(() => server("listTrash", { tab }))
+      .then((data) => {
+        if (!data.ok) throw new Error(data.message);
+        trashItems = data.items;
+        drawTrash();
+      })
+      .catch((err) => drawTrash((err && err.message) || "휴지통을 불러오지 못했습니다."));
+  }
+
+  function openTrash() {
+    if (!ctx.canEdit) return;
+    trashItems = null;
+    drawTrash();
+    ui.openModal(trashModal);
+    loadTrash();
+  }
+
+  // 서버가 돌려준 최신 내용으로 화면과 휴지통 목록을 바꾼다
+  function afterTrash(tab, data, message) {
+    adopt(tab, data);
+    trashItems = data.items;
+    drawTrash();
+    if (ctx.tab === tab) render();
+    toast(message);
+  }
+
+  trashList.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-restore]");
+    const item = btn && trashItems && trashItems[Number(btn.dataset.restore)];
+    if (!item || !item.can || !ctx.canEdit) return;
+    if (!LIVE) {
+      restoreLocal(item);
+      trashItems = localTrashItems();
+      drawTrash();
+      render();
+      return toast("복원했습니다.");
+    }
+    const tab = ctx.tab;
+    btn.disabled = true;
+    flushSave();
+    saving
+      .then(() => server("restore", { tab, type: item.type, id: item.id }))
+      .then((data) => {
+        if (!data.ok) throw new Error(data.message);
+        afterTrash(tab, data, "복원했습니다.");
+      })
+      .catch((err) => {
+        toast((err && err.message) || "복원하지 못했습니다.");
+        loadTrash();
+      });
+  });
+
+  trashEmptyBtn.addEventListener("click", () => {
+    if (!ctx.isAdmin || !trashItems || !trashItems.length) return;
+    confirmBox(
+      `휴지통에 있는 ${trashItems.length}개 항목을 완전히 삭제할까요?\n삭제하면 되돌릴 수 없습니다.`,
+      () => {
+        if (!LIVE) {
+          tabState().trash = [];
+          trashItems = [];
+          drawTrash();
+          return toast("휴지통을 비웠습니다.");
+        }
+        const tab = ctx.tab;
+        server("emptyTrash", { tab })
+          .then((data) => {
+            if (!data.ok) throw new Error(data.message);
+            afterTrash(tab, data, "휴지통을 비웠습니다.");
+          })
+          .catch((err) => toast((err && err.message) || "휴지통을 비우지 못했습니다."));
+      },
+      { okLabel: "휴지통 비우기", danger: true }
+    );
   });
 
   // ---------- 개별 프롬프트 팝업 ----------
@@ -845,7 +1344,7 @@
 
   function openOwnPrompt(v, c, letter) {
     if (!c) return;
-    const editable = can.editDraft();
+    const editable = can.editDraft() && !lockedBy(c.id);
     const text = (c.prompts || {})[letter] || "";
     if (!editable && !text) return;
     pendingPrompt = { cmpId: c.id, letter };
@@ -855,19 +1354,20 @@
     promptText.readOnly = !editable;
     promptSave.hidden = !editable;
     document.getElementById("prompt-modal-cancel").textContent = editable ? "취소" : "닫기";
-    ctx.openModal(promptModal);
+    ui.openModal(promptModal);
     if (editable) promptText.focus();
   }
 
   promptSave.addEventListener("click", () => {
     const target = pendingPrompt;
     pendingPrompt = null;
-    ctx.closeModal(promptModal);
+    ui.closeModal(promptModal);
     const c = target && findCmp(target.cmpId);
-    if (!c || !can.editDraft()) return;
+    if (!c || !can.editDraft() || lockedBy(c.id)) return;
     c.prompts = c.prompts || {};
     if (promptText.value.trim()) c.prompts[target.letter] = promptText.value;
     else delete c.prompts[target.letter]; // 비우고 저장하면 없는 것으로 본다
+    holdInline(c.id);
     touch();
     render();
   });
@@ -892,13 +1392,13 @@
     toastTimer = setTimeout(() => toastEl.classList.remove("is-shown"), TOAST_MS);
   }
 
-  // 저장하지 않은 실험안이 있으면 경고하고, 벗어나겠다고 하면 작업 내용을 버린 뒤 proceed 를 실행한다
+  // 저장하지 않은 실험안·실험 설계안이 있으면 경고하고, 벗어나겠다고 하면 작업 내용을 버린 뒤 proceed 를 실행한다
   function guardLeave(proceed) {
     if (!hasUnsaved()) return proceed();
     confirmBox(
-      UNSAVED_MESSAGE,
+      ctx.editor && ctx.editor.dirty ? UNSAVED_MESSAGE : UNSAVED_DESIGN_MESSAGE,
       () => {
-        ctx.editor = null;
+        dropDrafts();
         tabState().exp = null;
         proceed();
       },
@@ -1018,7 +1518,7 @@
               </label>
             </td>
             <td><span class="type-chip type-chip--${d.type}">${DESIGN_TYPES[d.type]}</span></td>
-            <td class="design-table__title"><span class="design-title">${link}${d.saved === "temp" ? `<span class="badge-temp badge-temp--sm">임시 저장</span>` : ""}</span></td>
+            <td class="design-table__title"><span class="design-title">${link}${d.saved === "temp" ? `<span class="badge-temp badge-temp--sm">임시 저장</span>` : ""}${lockBadge(d.id)}</span></td>
             <td class="design-table__date">${d.createdAt}</td>
             ${
               editable
@@ -1109,6 +1609,7 @@
     if (isFinalCopy) {
       badges.push(`<span class="badge-source">V${v.no}-${e.source} 복제본</span>`);
       if (v.status === "final") badges.push(`<span class="badge-final">✔ 최종 확정</span>`);
+      if (can.editFinal()) badges.push(lockBadge(e.id));
     } else {
       if (isPicked) badges.push(`<span class="badge-final">★ 최종 선택</span>`);
       if (editing && ctx.editor.isNew) badges.push(`<span class="badge-new">새 실험안</span>`);
@@ -1120,8 +1621,9 @@
       actions.push(
         `<button type="button" class="btn btn--danger-outline btn--xs" data-action="delete-exp" data-exp="${e.letter}">${TRASH}${id} 실험안 삭제</button>`
       );
-    if (isFinalCopy && can.editFinal())
+    if (isFinalCopy && can.confirmFinal())
       actions.push(`<button type="button" class="btn btn--primary btn--xs" data-action="confirm-final">최종 확정</button>`);
+    else if (isFinalCopy && can.editFinal()) actions.push(`<span class="admin-only">최종 확정은 Admin만 할 수 있습니다.</span>`);
 
     const footer = editing
       ? `<footer class="exp__footer">
@@ -1174,6 +1676,7 @@
           <span class="exp-row__tags">
             ${isPicked ? `<span class="badge-final">★ 최종 선택</span>` : ""}
             ${isTemp ? `<span class="badge-temp">임시 저장</span>` : ""}
+            ${view === "draft" ? lockBadge(e.id) : ""}
           </span>
           <span class="exp-row__more">${picking ? (chosen ? "최종안으로 선택됨" : "눌러서 선택") : "전체 내용 보기 ›"}</span>
         </button>
@@ -1186,7 +1689,7 @@
     const list = [];
     const temps = v.experiments.filter((e) => e.saved === "temp").map((e) => `V${v.no}-${e.letter}`);
     if (!v.experiments.length) list.push("실험안이 없습니다. '+ 실험안 추가'로 실험안을 먼저 만들어 주세요.");
-    if (temps.length) list.push(`임시 저장 상태인 실험안이 있습니다 (${temps.join(", ")}). 저장해 주세요.`);
+    if (temps.length) list.push(`임시 저장 상태인 실험안이 있어 후보를 확정할 수 없습니다 (${temps.join(", ")}). 저장해 주세요.`);
     if (!v.comparisons.length) list.push("비교 이미지가 없습니다. '+ 비교 이미지 추가'로 비교 이미지를 하나 이상 만들어 주세요.");
     v.comparisons.forEach((c, i) => {
       const missing = v.experiments.filter((e) => !c.images[e.letter]).map((e) => `V${v.no}-${e.letter}`);
@@ -1198,7 +1701,7 @@
   // 비교 이미지 하나: 캐릭터, 생성 프롬프트, 실험안별 이미지 칸(실험안마다 1장).
   // 실험안 작성 단계에서는 입력·올리기(입력 즉시 반영), 의견수렴중에서는 이미지별 투표와 의견란이 나온다.
   function comparisonCard(v, c, index, view, flag) {
-    const editable = can.editDraft();
+    const editable = can.editDraft() && !lockedBy(c.id); // 다른 사람이 고치는 중이면 보기 전용
     const voting = view === "testing";
     const canVote = can.vote();
     const no = index + 1;
@@ -1288,6 +1791,7 @@
       <article class="cmp" data-cmp-card="${c.id}">
         <header class="cmp__head">
           <h3 class="cmp__no">비교 이미지 ${no}</h3>
+          ${can.editDraft() ? lockBadge(c.id) : ""}
           ${editable ? `<button type="button" class="btn btn--danger-outline btn--xs" data-action="delete-cmp" data-cmp="${c.id}">${TRASH}비교 이미지 ${no} 삭제</button>` : ""}
         </header>
         <label class="vfield">
@@ -1330,6 +1834,31 @@
       </section>`;
   }
 
+  // 실험완료·최종 화면 아래: 최종 선택된 실험안으로 만든 이미지를 비교 이미지마다 1장씩 모아 보여준다 (보기 전용)
+  function finalGallery(v) {
+    const letter = v.finalLetter;
+    if (!letter) return "";
+    const items = v.comparisons.map((c, i) => ({ c, no: i + 1, img: c.images[letter] })).filter((x) => x.img);
+    const cells = items
+      .map(
+        ({ c, no, img }) => `
+          <li class="final-shot">
+            <button type="button" class="final-shot__view" data-action="view-img" data-cmp="${c.id}" data-exp="${letter}" aria-label="비교 이미지 ${no} 크게 보기"><img src="${esc(imgSrc(img.url))}"${driveAttr(img.url)} alt="${esc(img.name)}" /></button>
+            <div class="final-shot__meta"><b>비교 이미지 ${no}</b><span>${c.votes.filter((x) => x.letter === letter).length}표</span></div>
+            <p class="final-shot__character">${c.character ? esc(c.character) : `<span class="exp-row__empty">캐릭터 없음</span>`}</p>
+          </li>`
+      )
+      .join("");
+    return `
+      <section class="final-gallery">
+        <div class="exp-section__head">
+          <div class="exp-section__title"><h2>최종안 이미지 <span class="counter">${items.length}</span></h2></div>
+        </div>
+        <p class="cmp-guide">최종 선택된 V${v.no}-${letter}(으)로 만든 이미지입니다. 비교 이미지마다 1장씩 모았습니다.</p>
+        ${items.length ? `<ul class="final-grid">${cells}</ul>` : `<div class="empty-state">이미지가 없습니다.</div>`}
+      </section>`;
+  }
+
   // ---------- 그리기 ----------
   function render() {
     const { versions } = tabState();
@@ -1350,7 +1879,12 @@
         <section class="panel">
           <div class="empty-state">
             <p>버전이 없습니다.</p>
-            ${ctx.canEdit ? `<button type="button" class="btn btn--primary btn--sm" data-action="new-version">＋ 새 버전 추가</button>` : ""}
+            ${
+              ctx.canEdit
+                ? `<button type="button" class="btn btn--primary btn--sm" data-action="new-version">＋ 새 버전 추가</button>
+                   <button type="button" class="btn btn--outline btn--sm" data-action="open-trash">${TRASH}휴지통</button>`
+                : ""
+            }
           </div>
         </section>`;
       return;
@@ -1362,8 +1896,13 @@
     const n = v.experiments.length;
     const view = viewOf(v);
 
+    // 버전 드롭다운: V2 : 대표 설계안 제목 (현재)
+    const short = (t) => (t.length > 40 ? `${t.slice(0, 40)}…` : t);
     const options = versions
-      .map((ver, i) => `<option value="${i}" ${i === idx ? "selected" : ""}>V${ver.no}${i === latest ? " (현재)" : ""}</option>`)
+      .map((ver, i) => {
+        const title = mainTitle(ver);
+        return `<option value="${i}" ${i === idx ? "selected" : ""}>V${ver.no}${title ? ` : ${esc(short(title))}` : ""}${i === latest ? " (현재)" : ""}</option>`;
+      })
       .reverse()
       .join("");
     const addVersionOption = ctx.canEdit ? `<option value="${NEW}">＋ 새 버전 추가</option>` : "";
@@ -1388,6 +1927,7 @@
     const headAction = ctx.canEdit
       ? `<div class="version-actions">
            ${v.status === "final" ? `<button type="button" class="btn btn--primary btn--sm" data-action="copy-version">새 버전으로 사본 생성</button>` : ""}
+           <button type="button" class="btn btn--outline btn--sm" data-action="open-trash" title="삭제한 버전·실험 설계안·실험안·비교 이미지를 복원합니다">${TRASH}휴지통</button>
            <button type="button" class="btn btn--danger-outline btn--sm" data-action="delete-version" title="V${v.no} 버전과 그 안의 실험안을 모두 삭제합니다">${TRASH}V${v.no} 버전 전체 삭제</button>
          </div>`
       : "";
@@ -1403,10 +1943,17 @@
         ? `<button type="button" class="btn btn--outline btn--sm" data-action="pick-cancel">취소</button>
            <button type="button" class="btn btn--primary btn--sm" data-action="pick-confirm" ${ctx.picking.letter ? "" : "disabled"}>확정</button>`
         : `<button type="button" class="btn btn--primary btn--sm" data-action="pick-start" ${n ? "" : "disabled"}>최종 선택</button>`;
+    else if (overview && ctx.canEdit && at("testing", "testing")) sectionActions = `<span class="admin-only">최종 선택은 Admin만 할 수 있습니다.</span>`;
+    // 대표 설계안 제목: 실험안 작성부터의 모든 단계 화면 위에 고정한다
+    const pinned =
+      !inDesign && mainTitle(v)
+        ? `<div class="main-design"><span class="main-design__label">대표 설계안</span><span class="main-design__title" title="${esc(mainTitle(v))}">${esc(mainTitle(v))}</span></div>`
+        : "";
 
     const emptyText = can.editDraft() ? "아직 실험안이 없습니다. '+ 실험안 추가'로 실험안을 만들어 주세요." : "실험안이 없습니다.";
 
     ctx.container.innerHTML = `
+      ${pinned}
       <section class="panel${v.status === "final" ? " is-final-version" : ""}">
         <div class="version-head">
           <div class="version-meta">
@@ -1456,7 +2003,8 @@
               : `<div class="exp-list">${shown.map((e) => experimentCard(v, e)).join("")}</div>`
         }
       </section>
-      ${overview ? comparisonSection(v, view, flag) : ""}`;
+      ${overview ? comparisonSection(v, view, flag) : ""}
+      ${finalOnly ? finalGallery(v) : ""}`;
 
     ctx.cmpError = null;
     ctx.container.querySelectorAll("textarea").forEach(autoGrow);
@@ -1564,10 +2112,17 @@
     ctx.container.querySelector('[data-exp-card] [data-field="title"]').focus({ preventScroll: true });
   }
 
+  // 실험안 작성 페이지에 들어간다. 다른 사람이 그 실험안을 수정 중이면 들어가지 못한다
   function openEditor(exp) {
-    ctx.editor = { isNew: false, dirty: false, error: "", note: "", data: cloneExp(exp) };
-    render();
-    ctx.container.querySelector(".exp-section").scrollIntoView({ block: "start" });
+    const id = exp.id;
+    withLock(id, () => {
+      const v = currentVersion();
+      const cur = v && v.experiments.find((x) => x.id === id);
+      if (!cur || !can.editDraft()) return release(id);
+      ctx.editor = { isNew: false, dirty: false, error: "", note: "", data: cloneExp(cur) };
+      render();
+      ctx.container.querySelector(".exp-section").scrollIntoView({ block: "start" });
+    });
   }
 
   // mode: "temp"(임시저장: 작성 페이지에 머문다) | "saved"(저장: 전체보기로 돌아간다)
@@ -1582,17 +2137,27 @@
       ctx.container.querySelector('[data-exp-card] [data-field="title"]').focus();
       return;
     }
+    const pos = v.experiments.findIndex((x) => x.id === d.id);
+    if (pos < 0) {
+      // 새 실험안은 저장하는 순간의 마지막 글자 다음 글자가 된다
+      d.letter = LETTERS[v.experiments.length];
+      if (!d.letter) {
+        ed.error = `실험안은 버전마다 ${LETTERS.length}개까지 만들 수 있습니다.`;
+        return render();
+      }
+    }
     d.saved = mode;
     const snapshot = cloneExp(d);
-    const pos = v.experiments.findIndex((x) => x.letter === d.letter);
     if (pos >= 0) v.experiments[pos] = snapshot;
     else v.experiments.push(snapshot);
     touch();
     if (mode === "saved") {
+      release(d.id);
       ctx.editor = null;
       tabState().exp = null;
     } else {
       Object.assign(ed, { isNew: false, dirty: false, error: "", note: "" });
+      holdPage(d.id);
     }
     render();
     if (mode === "temp") toast("임시 저장되었습니다.");
@@ -1602,10 +2167,12 @@
   // 넘어갈 수 없으면(blockers) 이유를 보여주고 해당 위치를 강조한다.
   function confirmCandidates(v) {
     if (!can.editDraft()) return;
-    if (blockers(v).length) {
+    const reasons = blockers(v);
+    if (reasons.length) {
       ctx.checked = true;
       render();
       ctx.container.querySelector(".block-box").scrollIntoView({ block: "nearest" });
+      alertBox("아직 '의견수렴중'으로 넘어갈 수 없습니다.", reasons); // 경고 창으로 알리고, 닫으면 해당 위치가 붉게 강조되어 있다
       return;
     }
     confirmBox(
@@ -1685,7 +2252,7 @@
     deleteInput.value = "";
     deleteConfirm.disabled = true;
     pendingDelete = onConfirm;
-    ctx.openModal(deleteModal);
+    ui.openModal(deleteModal);
   }
 
   function versionDeleteScope(v) {
@@ -1704,6 +2271,7 @@
     const scope = [`<b>V${v.no} 버전 전체</b>가 삭제됩니다.`, `함께 삭제되는 것: ${esc(parts.join(", "))}`];
     const next = versions[versions.indexOf(v) + 1];
     if (next) scope.push(`뒤 버전 번호가 하나씩 앞당겨집니다. (V${next.no} → V${v.no})`);
+    scope.push("삭제한 버전은 휴지통으로 가며, 휴지통에서 복원할 수 있습니다.");
     return scope;
   }
 
@@ -1717,6 +2285,7 @@
     if (images) scope.push(`비교 이미지에 올린 V${v.no}-${exp.letter}의 이미지 ${images}장도 함께 삭제됩니다.`);
     const next = v.experiments[v.experiments.findIndex((x) => x.letter === exp.letter) + 1];
     if (next) scope.push(`뒤 실험안 이름이 하나씩 앞당겨집니다. (V${v.no}-${next.letter} → V${v.no}-${exp.letter})`);
+    scope.push("삭제한 실험안은 휴지통으로 가며, 휴지통에서 복원할 수 있습니다.");
     return scope;
   }
 
@@ -1730,13 +2299,14 @@
     if (deleteInput.value.trim() !== DELETE_PHRASE || !pendingDelete) return;
     const run = pendingDelete;
     pendingDelete = null;
-    ctx.closeModal(deleteModal);
+    ui.closeModal(deleteModal);
     run();
   });
 
   // 버전을 지우고 남은 버전을 V1 부터 다시 매긴다
   function deleteVersion(v) {
     const ts = tabState();
+    trashIt("version", v.id, `V${v.no}`, null, v);
     ts.versions = ts.versions.filter((x) => x !== v);
     ts.versions.forEach((x, i) => (x.no = i + 1));
     persist();
@@ -1747,6 +2317,11 @@
   // 실험안을 지우고 남은 실험안을 A 부터 다시 매긴다 (실험안 작성 단계에서만 지울 수 있다).
   // 비교 이미지에 올린 그 실험안의 이미지도 지우고, 남은 이미지는 새 글자에 맞춰 옮긴다.
   function deleteExperiment(v, letter) {
+    const gone = v.experiments.find((x) => x.letter === letter);
+    if (!gone) return;
+    // 휴지통: 실험안과, 비교 이미지에 올린 그 실험안의 이미지·개별 프롬프트를 함께 넣는다
+    const slots = Object.fromEntries(v.comparisons.map((c) => [c.id, { img: c.images[letter], prompt: (c.prompts || {})[letter] }]));
+    trashIt("experiment", gone.id, `V${v.no}-${letter}${gone.title ? ` · ${gone.title}` : ""}`, v.id, { exp: { ...gone }, slots });
     const kept = v.experiments.filter((x) => x.letter !== letter);
     const rename = Object.fromEntries(kept.map((x, i) => [x.letter, LETTERS[i]]));
     v.comparisons.forEach((c) => {
@@ -1765,8 +2340,8 @@
     kept.forEach((x, i) => (x.letter = LETTERS[i]));
     v.experiments = kept;
     tabState().exp = null;
-    resetView();
     touch();
+    resetView();
     render();
   }
 
@@ -1790,20 +2365,26 @@
 
   function addCmpImage(id, letter, file) {
     const c = findCmp(id);
-    if (!can.editDraft() || !c || !file) return;
+    if (!can.editDraft() || !c || !file || lockedBy(id)) return;
     if (!IMAGE_EXT_RE.test(file.name) || !IMAGE_TYPES.includes(file.type)) {
       ctx.cmpError = { id, letter, message: "png, jpg, jpeg 파일만 올릴 수 있습니다." };
       return render();
     }
     const key = `${id}:${letter}`;
     const tab = ctx.tab;
+    const expId = (currentVersion().experiments.find((e) => e.letter === letter) || {}).id;
     uploading.add(key);
+    holdInline(id);
     render();
     storeFile(file, "image")
       .then((stored) => {
         uploading.delete(key);
-        if (ctx.tab !== tab || findCmp(id) !== c || !can.editDraft()) return;
-        c.images[letter] = stored;
+        // 올리는 동안 화면의 내용이 바뀌었을 수 있으므로 비교 이미지와 실험안을 id 로 다시 찾는다
+        const target = ctx.tab === tab && can.editDraft() ? findCmp(id) : null;
+        const exp = target && currentVersion().experiments.find((e) => e.id === expId);
+        if (!exp) return render();
+        target.images[exp.letter] = stored;
+        holdInline(id);
         touch();
         render();
       })
@@ -1829,6 +2410,7 @@
         const c = findCmp(el.dataset.cmp);
         if (!can.editDraft() || !c) return;
         c[el.dataset.cfield] = el.value;
+        holdInline(c.id);
         touch();
         const cCounter = el.closest(".vfield").querySelector(".counter");
         if (cCounter) cCounter.textContent = `${el.value.length}/${el.maxLength}`;
@@ -1837,13 +2419,14 @@
       }
       // 실험 설계안 본문(서식 편집기)
       if (el.hasAttribute("data-rte")) {
-        if (ctx.designForm) ctx.designForm.body = el.innerHTML;
+        if (ctx.designForm) Object.assign(ctx.designForm, { body: el.innerHTML, dirty: true });
         return;
       }
       // 실험 설계안 직접 작성 폼: 저장을 눌러야 반영된다
       if (el.dataset.dfield) {
         if (!ctx.designForm || el.readOnly) return;
         ctx.designForm[el.dataset.dfield] = el.value;
+        ctx.designForm.dirty = true;
         const dCounter = el.closest(".vfield").querySelector(".counter");
         if (dCounter) dCounter.textContent = `${el.value.length}/${el.maxLength}`;
         if (el.tagName === "TEXTAREA") autoGrow(el);
@@ -1853,6 +2436,7 @@
       if (!key || el.readOnly || !el.dataset.exp) return;
       const target = findExp(el.dataset.exp);
       target[key] = el.value;
+      if (target.letter === FINAL) holdInline(target.id);
       markChanged(target);
       const counter = el.closest(".vfield").querySelector(".counter");
       if (counter && el.maxLength > 0) counter.textContent = `${el.value.length}/${el.maxLength}`;
@@ -1901,13 +2485,14 @@
           ctx.designError = "html, pptx, pdf, word(doc, docx) 파일만 올릴 수 있습니다.";
           return render();
         }
-        const cv = currentVersion();
+        const versionId = currentVersion().id;
         ctx.designError = null;
         render();
         if (LIVE) toast("파일을 올리는 중입니다…");
         storeFile(f, "design")
           .then((stored) => {
-            if (currentVersion() !== cv || !can.editDesign()) return;
+            const cv = currentVersion();
+            if (!cv || cv.id !== versionId || !can.editDesign()) return;
             const d = { id: newDesignId(), type: "file", createdAt: today(), saved: "saved", file: stored };
             cv.designs.unshift(d); // 최신순
             if (!mainDesign(cv)) cv.mainDesign = d.id;
@@ -1951,15 +2536,19 @@
           });
           break;
         case "copy-version":
-          // 최종본(Vn-Final) 하나만 새 버전의 A안으로 복제한다. 이전 버전의 실험안 A~J, 비교 이미지, 투표는 넘기지 않는다.
-          // 실험 설계안은 그대로 복제하고, 새 버전은 실험안 작성 단계에서 시작한다.
+          // 최종본(Vn-Final) 하나만 새 버전의 A안으로 넘긴다: 제목, 개선 목적, 프롬프트 형식·예시(BYK 는 프롬프트)만.
+          // 실험 설계안, 다른 실험안, 비교 이미지, 투표·의견은 넘기지 않고, 새 버전은 실험 설계 단계에서 시작한다.
           if (!ctx.canEdit || v.status !== "final" || !v.final) return;
           {
-            const { source, ...first } = copyExp(v.final, LETTERS[0]);
-            const designs = v.designs.map((d) => ({ ...d, id: newDesignId(), file: d.file ? { ...d.file } : null }));
-            const main = designs[v.designs.findIndex((d) => d.id === v.mainDesign)];
-            addVersion({ status: "draft", designs, mainDesign: main ? main.id : null, experiments: [first], comparisons: [] });
+            const f = v.final;
+            const first = { id: uid("exp"), letter: LETTERS[0], title: f.title, purpose: f.purpose, format: f.format, example: f.example, prompt: f.prompt || "", saved: "saved" };
+            const from = v.no;
+            addVersion({ designs: [], mainDesign: null, experiments: [first], comparisons: [] });
+            toast(`V${from}의 최종본을 새 버전의 A안으로 넘겼습니다.`);
           }
+          break;
+        case "open-trash":
+          openTrash();
           break;
         case "go-back":
           goBack(v);
@@ -1978,7 +2567,7 @@
           if (!can.editDesign()) return;
           ctx.designMenu = false;
           ctx.designError = null;
-          ctx.designForm = { id: null, saved: null, title: "", purpose: "", body: "", error: "" };
+          ctx.designForm = { id: null, saved: null, title: "", purpose: "", body: "", error: "", dirty: false };
           render();
           ctx.container.querySelector('[data-dfield="title"]').focus();
           break;
@@ -1988,9 +2577,17 @@
         case "open-design": {
           const d = v.designs.find((x) => x.id === el.dataset.id);
           if (!d) return;
-          ctx.designMenu = false;
-          ctx.designForm = { id: d.id, saved: d.saved, title: d.title, purpose: d.purpose, body: d.body, error: "" };
-          render();
+          const designId = d.id;
+          const open = () => {
+            const cur = currentVersion().designs.find((x) => x.id === designId);
+            if (!cur) return release(designId);
+            ctx.designMenu = false;
+            ctx.designForm = { id: cur.id, saved: cur.saved, title: cur.title, purpose: cur.purpose, body: cur.body, error: "", dirty: false };
+            render();
+          };
+          // 고칠 수 있는 단계면 수정 잠금을 얻고 들어간다 (다른 사람이 수정 중이면 들어가지 못한다). 보기 전용이면 그냥 연다
+          if (can.editDesign()) withLock(designId, open);
+          else open();
           break;
         }
         // Drive 에 올린 설계안 파일 내려받기
@@ -2011,8 +2608,10 @@
           break;
         }
         case "design-form-close":
-          ctx.designForm = null;
-          render();
+          guardLeave(() => {
+            dropDrafts();
+            render();
+          });
           break;
         case "design-download":
           if (ctx.designForm) downloadDesign(ctx.designForm);
@@ -2040,9 +2639,14 @@
             if (!mainDesign(v)) v.mainDesign = d.id;
             f.id = d.id;
           }
-          if (mode === "saved") ctx.designForm = null;
-          else Object.assign(f, { saved: "temp", body, error: "" });
           touch();
+          if (mode === "saved") {
+            release(f.id);
+            ctx.designForm = null;
+          } else {
+            Object.assign(f, { saved: "temp", body, error: "", dirty: false });
+            holdPage(f.id);
+          }
           render();
           if (mode === "temp") toast("임시 저장되었습니다.");
           break;
@@ -2051,13 +2655,15 @@
           if (!can.editDesign()) return;
           const d = v.designs.find((x) => x.id === el.dataset.id);
           if (!d) return;
+          if (lockedBy(d.id)) return toast(`${lockedBy(d.id)} 님이 수정 중입니다.`);
           confirmBox(
-            "정말 삭제하시겠습니까?",
+            "정말 삭제하시겠습니까?\n삭제한 실험 설계안은 휴지통에서 복원할 수 있습니다.",
             () => {
+              trashIt("design", d.id, `V${v.no} · 실험 설계안 · ${designTitle(d) || "제목 없음"}`, v.id, d);
               v.designs = v.designs.filter((x) => x !== d);
               if (v.mainDesign === d.id) v.mainDesign = v.designs.length ? v.designs[0].id : null; // 대표가 지워지면 가장 최근 것을 대표로
-              if (ctx.designForm && ctx.designForm.id === d.id) ctx.designForm = null;
               touch();
+              if (ctx.designForm && ctx.designForm.id === d.id) dropDrafts();
               render();
             },
             { okLabel: "삭제", danger: true }
@@ -2081,7 +2687,7 @@
         }
         case "show-all-exp":
           guardLeave(() => {
-            ctx.editor = null;
+            dropDrafts();
             tabState().exp = null;
             render();
           });
@@ -2115,10 +2721,13 @@
           break;
         case "delete-cmp": {
           const c = findCmp(el.dataset.cmp);
-          if (!can.editDraft() || !c) return;
+          if (!can.editDraft() || !c || lockedBy(c.id)) return;
           confirmBox(
-            `비교 이미지 ${v.comparisons.indexOf(c) + 1}을(를) 삭제할까요?\n적은 내용과 올린 이미지가 함께 지워지고, 뒤 비교 이미지의 번호가 하나씩 앞당겨집니다.`,
+            `비교 이미지 ${v.comparisons.indexOf(c) + 1}을(를) 삭제할까요?\n적은 내용과 올린 이미지가 함께 지워지고, 뒤 비교 이미지의 번호가 하나씩 앞당겨집니다.\n삭제한 비교 이미지는 휴지통에서 복원할 수 있습니다.`,
             () => {
+              const ids = idByLetter(v);
+              const label = `V${v.no} · 비교 이미지 ${v.comparisons.indexOf(c) + 1}${c.character ? ` · ${c.character}` : ""}`;
+              trashIt("comparison", c.id, label, v.id, { c, images: byExpId(c.images, ids), prompts: byExpId(c.prompts, ids) });
               v.comparisons = v.comparisons.filter((x) => x !== c);
               touch();
               render();
@@ -2132,8 +2741,9 @@
           break;
         case "remove-cmp-img": {
           const c = findCmp(el.dataset.cmp);
-          if (!can.editDraft() || !c) return;
+          if (!can.editDraft() || !c || lockedBy(c.id)) return;
           delete c.images[letter];
+          holdInline(c.id);
           touch();
           render();
           break;
@@ -2148,7 +2758,7 @@
           resolveFiles();
           document.getElementById("image-modal-img").alt = img.name;
           document.getElementById("image-modal-name").textContent = `비교 이미지 ${v.comparisons.indexOf(c) + 1} · V${v.no}-${letter}`;
-          ctx.openModal(document.getElementById("image-modal"));
+          ui.openModal(document.getElementById("image-modal"));
           break;
         }
 
@@ -2212,7 +2822,7 @@
 
         // ----- 실험완료 -----
         case "confirm-final":
-          if (!can.editFinal()) return;
+          if (!can.confirmFinal()) return;
           confirmBox(
             `V${v.no}-Final을 최종으로 확정할까요?`,
             () => {
@@ -2228,6 +2838,7 @@
     });
   }
 
-  // hasUnsaved / guardLeave: 메뉴 이동·로그아웃 때 app.js 가 저장 안 된 실험안이 있는지 확인하는 데 쓴다
-  window.ImagePage = { TABS, mount, hasUnsaved, guardLeave, reset };
+  // hasUnsaved / guardLeave: 메뉴 이동·로그아웃 때 app.js 가 저장 안 된 내용이 있는지 확인하는 데 쓴다
+  // confirm / toast: app.js 의 화면(Admin, BYK 항목 관리)도 같은 확인 창과 안내를 쓴다
+  window.ImagePage = { TABS, init, mount, leave, hasUnsaved, guardLeave, reset, setSubs, renameArea, dropArea, confirm: confirmBox, toast, poll: pollTick };
 })();

@@ -9,7 +9,7 @@
 | 어디서 열었나 | 동작 |
 | --- | --- |
 | **Google Apps Script 웹 앱** (`apps-script/`) | 실제로 저장합니다. 계정·버전·실험안·비교 이미지·투표·의견은 Google 스프레드시트 `database`에, 실험 설계안 파일은 Drive `file` 폴더에, 비교 이미지는 Drive `image` 폴더에 들어갑니다. |
-| **정적 사이트** (Vercel, 또는 `index.html`을 직접 열기) | 시연용입니다. 서버 없이 샘플 데이터로 동작하고 새로고침하면 처음으로 돌아갑니다. 어떤 아이디·비밀번호로도 로그인됩니다. |
+| **정적 사이트** (Vercel, 또는 `index.html`을 직접 열기) | 시연용입니다. 서버 없이 샘플 데이터로 동작하고 새로고침하면 처음으로 돌아갑니다. 어떤 아이디·비밀번호로도 로그인됩니다(아이디에 `admin`이 들어가면 Admin, `viewer`가 들어가면 Viewer, 그 밖에는 Editor). |
 
 ### Apps Script 웹 앱 설치 (처음 한 번)
 
@@ -50,9 +50,13 @@ python build_gas.py
 
 ### 계정 승인
 
-`ID 등록 및 권한 요청`으로 신청하면 `users` 시트에 한 줄이 생깁니다. `activate` 칸이 빈 칸이면 승인 대기, `TRUE`면 승인, `FALSE`면 반려입니다. 관리자가 시트에서 직접 `TRUE`로 바꾸면 로그인할 수 있습니다. 비밀번호는 원문이 아니라 해시(`password_hash`, `salt`)로 저장됩니다.
+`ID 등록 및 권한 요청`으로 신청하면 `users` 시트에 한 줄이 생깁니다. `activate` 칸이 빈 칸이면 승인 대기, `TRUE`면 승인, `FALSE`면 반려입니다. Admin이 앱의 **Admin 메뉴**에서 그 계정의 Permission을 지정하면 승인되어 로그인할 수 있습니다(시트에서 직접 `TRUE`로 바꿔도 됩니다). 승인을 기다리는 계정이 있으면 Admin 메뉴에 빨간 점이 붙습니다.
 
-**시트에 계정을 직접 적을 때:** `name`, `ID`, `password`, `permission`(`Editor` / `Viewer` / `Admin`), `activate`(`TRUE`)를 적으면 됩니다. 그 계정으로 처음 로그인하면 `password` 칸의 글이 해시로 옮겨지고 `password` 칸은 비워집니다. `Admin`은 `Editor`와 같은 일을 할 수 있습니다.
+**첫 Admin 계정:** Admin 메뉴는 Admin에게만 보이므로, 첫 Admin은 시트에서 직접 만듭니다. `users` 시트에서 그 계정의 `permission`을 `Admin`, `activate`를 `TRUE`로 적습니다. 로그인해 있던 계정이면 권한이 바뀌었으므로 다시 로그인하게 됩니다.
+
+**권한:** `Viewer`는 투표·의견만, `Editor`는 작성과 의견수렴중까지의 진행, `Admin`은 여기에 더해 최종 선택·최종 확정, 계정 권한 지정, BYK 항목 관리, 휴지통 비우기를 합니다. 비밀번호는 원문이 아니라 해시(`password_hash`, `salt`)로 저장됩니다.
+
+**시트에 계정을 직접 적을 때:** `name`, `ID`, `password`, `permission`(`Editor` / `Viewer` / `Admin`), `activate`(`TRUE`)를 적으면 됩니다. 그 계정으로 처음 로그인하면 `password` 칸의 글이 해시로 옮겨지고 `password` 칸은 비워집니다.
 
 **비밀번호 변경:** 로그인한 뒤 오른쪽 위 열쇠 아이콘을 누르면 자기 비밀번호를 바꿀 수 있습니다(현재 비밀번호 확인 필요).
 
@@ -70,6 +74,7 @@ python build_gas.py
 | `apps-script/*.html` | Apps Script에 넣을 화면 파일. `build_gas.py`가 만든 것이므로 직접 고치지 않음 |
 | `build_gas.py` | 위 html 파일을 만드는 스크립트 |
 | `database.xlsx` | 데이터 구조 설명서(테이블·열·규칙) |
+| `PRD.md` | 요구사항, Design · Front-End · Back-End 전달 사항, 결정 사항 |
 
 화면은 빌드 과정이 없는 정적 파일입니다. `index.html`을 브라우저로 열거나 Vercel 같은 정적 호스팅에 올리면 시연용으로 동작합니다.
 
@@ -86,8 +91,8 @@ python build_gas.py
 | 이름 | 1~100자 |
 | 아이디 | `@webtoon.com` 이메일만 |
 | 비밀번호 | 영문, 숫자, 기호를 모두 포함해 8자 이상 |
-| 권한 | `Editor` 또는 `Viewer` |
+| 권한 | `Editor` 또는 `Viewer` (`Admin`은 Admin이 지정) |
 
 ## 개발자 인계
 
-화면 동작 규칙, 서버 구조, 정해지지 않은 사항은 [HANDOFF.md](HANDOFF.md)에 정리되어 있습니다.
+요구사항과 결정 사항은 [PRD.md](PRD.md)에, 화면 동작 규칙과 서버 구조, 변경 기록은 [HANDOFF.md](HANDOFF.md)에 정리되어 있습니다.
