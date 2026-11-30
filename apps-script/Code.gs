@@ -22,14 +22,14 @@ const APP_NAME = 'Image Prompt Manager';
 const APP_URL = 'https://script.google.com/a/macros/webtoon.com/s/AKfycbyJc5ZgXd7Jk5FWyN-SM906j4S5nTmPe5Ev6bbNwc78QeNRk8Cf06eXIZKpbLXGiy8F/exec';
 // 배포 버전. 코드를 고칠 때마다 올린다. build_gas.py 가 이 값을 html 파일 네 개에도 찍어 넣고,
 // 화면(로그인 화면 아래, 사이드바 아래)은 다섯 파일의 버전이 모두 같은지 보여준다 (붙여 넣지 않은 파일을 찾는 용도).
-const SERVER_VERSION = '2026-11-30.9';
+const SERVER_VERSION = '2026-11-30.10';
 
 const ROLES = ['Editor', 'Viewer']; // 권한 신청에서 고를 수 있는 권한
 const EDIT_ROLES = ['Editor', 'Admin']; // 내용을 고칠 수 있는 권한. Admin 은 여기에 더해 최종 선택·최종 확정, 계정 권한 지정, BYK 항목 관리, 휴지통 비우기를 한다
 const EMAIL_RE = /^[^\s@]+@webtoon\.com$/; // 아이디는 @webtoon.com 회사 이메일만
 const SESSION_DAYS = 7; // 로그인 유지 기간
 const CELL_MAX = 50000; // 시트 한 칸에 들어가는 최대 글자 수
-const LOCK_MINUTES = 5; // 수정 잠금이 저절로 풀리는 시간 (화면이 이어 가지 않을 때)
+const LOCK_SECONDS = 75; // 수정 잠금이 저절로 풀리는 시간. 화면이 20초마다 이어 가므로, 창을 닫거나 연결이 끊기면 늦어도 이 시간 뒤에 풀린다
 
 const STATUSES = ['design', 'draft', 'testing', 'done', 'final'];
 const LETTERS = 'ABCDEFGHIJ'.split('');
@@ -605,7 +605,9 @@ function poll_(p, user) {
 
 // ---------- 수정 잠금 ----------
 // 누군가 고치고 있는 대상(실험안, 직접 작성 설계안, 비교 이미지, Vn-Final)은 다른 사람이 고칠 수 없다.
-// 스크립트 속성 lock:<대상 id> = { u: 아이디, n: 이름, t: 만료 시각, tab }. 화면이 이어 가지 않으면 LOCK_MINUTES 뒤에 풀린다.
+// 스크립트 속성 lock:<대상 id> = { u: 아이디, n: 이름, t: 만료 시각, tab }. 화면이 이어 가지 않으면 LOCK_SECONDS 뒤에 풀린다.
+// 만료된 기록은 바로 지우지 않고 '마지막으로 잡았던 창'의 기록으로 남겨 둔다: 그 사이 아무도 잡지 않았으면 같은 창이 이어 갈 수 있다(renew).
+// 같은 사람이 다른 창에서 들어오면 잠금을 넘겨받는다(예: 창을 닫고 다시 들어온 경우). 넘겨준 창은 이어 가기에 실패해 수정 화면이 닫힌다.
 function lockOf_(id) {
   const raw = PropertiesService.getScriptProperties().getProperty('lock:' + id);
   if (!raw) return null;
@@ -638,7 +640,7 @@ function othersLocks_(user) {
   return out;
 }
 
-/** 그 영역에서 지금 걸려 있는 잠금 → [{ id, name, mine }]. 만료된 잠금은 지운다. */
+/** 그 영역에서 지금 걸려 있는 잠금 → [{ id, name, mine }]. 만료된 지 하루가 넘은 기록은 지운다. */
 function locksOut_(tab, user) {
   const props = PropertiesService.getScriptProperties();
   const all = props.getProperties();
@@ -647,22 +649,33 @@ function locksOut_(tab, user) {
     if (key.indexOf('lock:') !== 0) return;
     let l = null;
     try { l = JSON.parse(all[key]); } catch (e) { l = null; }
-    if (!l || !(l.t > Date.now())) return props.deleteProperty(key);
-    if (l.tab === tab) out.push({ id: key.slice(5), name: lockName_(l, user), mine: mine_(l, user) });
+    if (!l || !(l.t > Date.now() - 86400000)) return props.deleteProperty(key);
+    if (!(l.t > Date.now())) return;
+    if (l.tab === tab) out.push({ id: key.slice(5), name: lockName_(l, user), mine: mine_(l, user), self: l.u === user.id }); // self: 같은 사람(다른 창 포함). 들어가면 넘겨받을 수 있다
   });
   return out;
 }
 
-/** 잠금을 얻거나 이어 간다. payload: { tab, id } → { ok } 또는 { ok: false, locked: true, name, message } */
+/**
+ * 잠금을 얻거나(들어갈 때) 이어 간다(renew: 20초마다). payload: { tab, id, renew }
+ *   얻기: 다른 사람이 잡고 있으면 { ok: false, locked: true, name, message }. 같은 사람의 다른 창이 잡고 있으면 넘겨받는다.
+ *   이어 가기: 마지막으로 잡은 것이 이 창이 아니면(다른 창·다른 사람이 그 사이에 잡았으면) { ok: false, lost: true, message }
+ */
 function lock_(p, user) {
   area_(p.tab);
   if (!validId_(p.id)) throw fail_('잘못된 요청입니다.');
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
-    const other = heldByOther_(p.id, user);
-    if (other) return { ok: false, locked: true, name: other.n, message: other.n + ' 님이 수정 중입니다.' };
-    PropertiesService.getScriptProperties().setProperty('lock:' + p.id, JSON.stringify({ u: user.id, s: user.sid || '', n: user.name, t: Date.now() + LOCK_MINUTES * 60000, tab: str_(p.tab) }));
+    const props = PropertiesService.getScriptProperties();
+    let last = null;
+    try { last = JSON.parse(props.getProperty('lock:' + p.id) || 'null'); } catch (e) { last = null; }
+    if (p.renew) {
+      if (!last || !mine_(last, user)) return { ok: false, lost: true, message: '다른 곳에서 수정이 시작되어 이 화면에서는 이어서 수정할 수 없습니다. 최신 내용을 다시 불러옵니다.' };
+    } else if (last && last.t > Date.now() && last.u !== user.id) {
+      return { ok: false, locked: true, name: last.n, message: last.n + ' 님이 수정 중입니다.' };
+    }
+    props.setProperty('lock:' + p.id, JSON.stringify({ u: user.id, s: user.sid || '', n: user.name, t: Date.now() + LOCK_SECONDS * 1000, tab: str_(p.tab) }));
     return { ok: true };
   } finally {
     lock.releaseLock();

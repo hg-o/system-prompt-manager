@@ -704,6 +704,7 @@
   function leave() {
     if (!ctx) return;
     dropDrafts();
+    Object.keys(held).forEach(release);
     tabState().exp = null;
   }
 
@@ -1009,8 +1010,10 @@
   // 서버는 화면이 이어 가지 않는 잠금을 5분 뒤에 푼다. 시연용(정적 사이트)에서는 잠금이 없다.
   const held = {}; // 대상 id → { tab, at(얻은 시각), page(수정 페이지 잠금), timer }
   const INLINE_IDLE_MS = 30000;
-  const lockedBy = (id) => {
-    const l = (tabState().locks || []).find((x) => x.id === id && !x.mine);
+  // 다른 사람이 수정 중이면 그 사람의 이름. 같은 사람이 다른 창에서 잡아 둔 것(self)은 들어가면 넘겨받을 수 있으므로 막지 않는다.
+  // withSelf: 같은 사람의 다른 창도 포함한다 (버전 삭제·단계 변경처럼 그 창의 수정과 충돌하는 동작을 막을 때)
+  const lockedBy = (id, withSelf) => {
+    const l = (tabState().locks || []).find((x) => x.id === id && !x.mine && (withSelf || !x.self));
     return l ? l.name : "";
   };
   // 그 버전 안(실험 설계안, 실험안, Vn-Final, 비교 이미지)에서 다른 사람이 고치고 있으면 그 사람의 이름.
@@ -1018,7 +1021,7 @@
   const busyIn = (v, only) => {
     if (!v) return "";
     const ids = only === "cmp" ? v.comparisons.map((c) => c.id) : [...v.designs, ...v.experiments, ...(v.final ? [v.final] : []), ...v.comparisons].map((x) => x.id);
-    for (const id of ids) if (lockedBy(id)) return lockedBy(id);
+    for (const id of ids) if (lockedBy(id, true)) return lockedBy(id, true);
     return "";
   };
   // 버전 전체에 영향을 주는 동작. 그 버전 안에서 누군가 수정 중이면 할 수 없다
@@ -1072,26 +1075,76 @@
     const h = held[id];
     if (h) clearTimeout(h.timer);
     const timer = setTimeout(() => release(id), INLINE_IDLE_MS);
-    if (h && Date.now() - h.at < 60000) {
-      h.timer = timer;
+    if (h) {
+      h.timer = timer; // 이미 잡고 있다 (이어 가기는 heartbeat 가 한다)
       return;
     }
     held[id] = { tab, at: Date.now(), timer };
     server("lock", { tab, id })
       .then((data) => {
-        if (data.ok || !data.locked) return;
-        // 다른 사람이 먼저 고치고 있었다: 방금 고친 것을 버리고 최신 내용을 다시 받는다
-        clearTimeout(timer);
-        delete held[id];
-        if (saveTab === tab) {
-          clearTimeout(saveTimer);
-          saveTimer = null;
-          saveTab = null;
-        }
-        toast(data.message);
-        if (ctx && ctx.tab === tab) loadArea(tab);
+        if (!data.ok && data.locked) lostLock(id, data.message); // 다른 사람이 먼저 고치고 있었다
       })
       .catch(() => {});
+  }
+
+  // 잠금을 잃었다(다른 사람이 먼저 잡고 있었거나, 그 사이 다른 창에서 수정이 시작됐다):
+  // 이 화면에서 고치던 것을 버리고 최신 내용을 다시 받는다. 서버도 이 창의 저장을 거절하므로 내용이 덮어써지지 않는다
+  function lostLock(id, message) {
+    const h = held[id];
+    if (!h) return;
+    clearTimeout(h.timer);
+    delete held[id];
+    if (saveTab === h.tab) {
+      clearTimeout(saveTimer);
+      saveTimer = null;
+      saveTab = null;
+    }
+    toast(message || "다른 곳에서 수정 중입니다.");
+    if (!ctx || ctx.tab !== h.tab) return;
+    if (ctx.editor && ctx.editor.data.id === id) ctx.editor = null;
+    if (ctx.designForm && ctx.designForm.id === id) ctx.designForm = null;
+    loadArea(h.tab);
+  }
+
+  // 바로 고치는 칸(비교 이미지, Vn-Final): 지금 그 안에서 글을 쓰고 있지 않고 올리는 이미지도 없으면, 저장을 보낸 뒤 바로 잠금을 푼다
+  function settle(id) {
+    const h = held[id];
+    if (!h || h.page) return;
+    const a = document.activeElement;
+    const inside = a && a !== document.body && ((a.dataset.cmp === id && a.dataset.cfield) || (a.dataset.exp === FINAL && a.dataset.field && (findExp(FINAL) || {}).id === id));
+    const busyUpload = [...uploading].some((key) => key.startsWith(id + ":"));
+    const modal = !!document.querySelector(".modal:not([hidden])");
+    if (!inside && !busyUpload && !modal) release(id);
+  }
+  const settleAll = () => Object.keys(held).forEach(settle);
+
+  // 잡고 있는 잠금을 20초마다 이어 간다. 이어 가지 못하면(다른 곳에서 수정이 시작됨) 수정 화면을 닫는다
+  const HEARTBEAT_MS = 20000;
+  function heartbeat() {
+    Object.keys(held).forEach((id) => {
+      server("lock", { tab: held[id].tab, id, renew: true })
+        .then((data) => {
+          if (!data.ok && (data.lost || data.locked)) lostLock(id, data.message);
+        })
+        .catch(() => {});
+    });
+  }
+  // 창을 닫거나 다른 주소로 떠날 때: 보내지 않은 저장을 보내고 잠금을 모두 푼다.
+  // (브라우저가 닫히는 중의 요청을 버릴 수도 있다. 그때는 이어 가기가 끊겨 LOCK_SECONDS 뒤에 서버가 푼다)
+  function unlockOnClose() {
+    const ids = Object.keys(held);
+    if (!LIVE || !ids.length) return;
+    flushSave();
+    const tab = held[ids[0]].tab;
+    ids.forEach((id) => {
+      clearTimeout(held[id].timer);
+      delete held[id];
+    });
+    server("unlock", { tab, ids }).catch(() => {});
+  }
+  if (LIVE) {
+    window.addEventListener("pagehide", unlockOnClose);
+    window.addEventListener("beforeunload", unlockOnClose);
   }
 
   // 잠금을 푼다. 아직 보내지 않은 저장이 있으면 먼저 보낸 뒤에 푼다
@@ -1104,12 +1157,7 @@
     if (saveTab === h.tab) flushSave();
     saving = saving.then(() => server("unlock", { tab: h.tab, ids: [id] })).catch(() => {});
   }
-  if (LIVE)
-    setInterval(() => {
-      Object.keys(held).forEach((id) => {
-        if (held[id].page) server("lock", { tab: held[id].tab, id }).catch(() => {});
-      });
-    }, 90000);
+  if (LIVE) setInterval(heartbeat, HEARTBEAT_MS);
 
   // 파일 올리기 → { name, url }. 서버를 쓸 때는 Drive 폴더에 올리고 url 은 "drive:<파일 ID>" 가 된다
   const fileCache = {}; // "drive:<ID>" → 화면에서 바로 쓸 수 있는 blob 주소
@@ -1516,6 +1564,7 @@
     holdInline(c.id);
     touch();
     render();
+    setTimeout(settleAll, 50); // 저장을 보내고 바로 잠금을 푼다
   });
 
   // ---------- 토스트 ----------
@@ -2558,12 +2607,14 @@
         holdInline(id);
         touch();
         render();
+        setTimeout(settleAll, 0); // 다 올렸고 글을 쓰는 중이 아니면 저장을 보내고 바로 잠금을 푼다
       })
       .catch((err) => {
         uploading.delete(key);
         if (ctx.tab !== tab) return;
         ctx.cmpError = { id, letter, message: (err && err.message) || "이미지를 올리지 못했습니다." };
         render();
+        setTimeout(settleAll, 0);
       });
   }
 
@@ -2646,6 +2697,11 @@
         const f = findExp(FINAL);
         if (f) holdInline(f.id);
       }
+    });
+
+    // 바로 고치는 칸에서 나오면: 저장을 보내고, 아무도 쓰고 있지 않으니 바로 잠금을 푼다
+    container.addEventListener("focusout", (e) => {
+      if (e.target.dataset && (e.target.dataset.cfield || e.target.dataset.exp === FINAL)) setTimeout(settleAll, 0);
     });
 
     container.addEventListener("change", (e) => {
@@ -2940,6 +2996,7 @@
           holdInline(c.id);
           touch();
           render();
+          setTimeout(settleAll, 0);
           break;
         }
         case "view-img":
@@ -3024,5 +3081,5 @@
 
   // hasUnsaved / guardLeave: 메뉴 이동·로그아웃 때 app.js 가 저장 안 된 내용이 있는지 확인하는 데 쓴다
   // confirm / toast: app.js 의 화면(Admin, BYK 항목 관리)도 같은 확인 창과 안내를 쓴다
-  window.ImagePage = { TABS, init, mount, leave, hasUnsaved, guardLeave, reset, setSubs, renameArea, dropArea, confirm: confirmBox, toast, poll: pollTick };
+  window.ImagePage = { heartbeat, unlockOnClose, TABS, init, mount, leave, hasUnsaved, guardLeave, reset, setSubs, renameArea, dropArea, confirm: confirmBox, toast, poll: pollTick };
 })();
