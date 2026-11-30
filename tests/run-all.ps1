@@ -1,7 +1,7 @@
 ﻿# 모든 테스트를 돌리고 tests\expected 의 기대 결과와 비교한다.
 #   powershell -File tests\run-all.ps1            비교만 한다 (다르면 어떤 줄이 다른지 보여준다)
 #   powershell -File tests\run-all.ps1 -Update    지금 결과를 기대 결과로 저장한다 (동작을 일부러 바꿨을 때)
-#   powershell -File tests\run-all.ps1 -Only server,demo
+#   powershell -File tests\run-all.ps1 -Only server
 param([switch]$Update, [string[]]$Only = @())
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 $here = $PSScriptRoot
