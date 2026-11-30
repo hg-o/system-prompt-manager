@@ -12,6 +12,8 @@
   const toastText = () => ($(".toast") || {}).textContent;
   const shown = (s) => { const el = $(s); return !!el && !el.hidden && el.offsetParent !== null; };
   const closeModals = () => $$(".modal:not([hidden]) .modal__close").forEach((b) => b.click());
+  const pick = (names) => { const input = $("#ticket-files"); const dt = new DataTransfer(); names.forEach((n) => dt.items.add(new File(["x".repeat(2000)], n, { type: /\.png$/.test(n) ? "image/png" : /\.jpe?g$/.test(n) ? "image/jpeg" : "text/plain" }))); input.files = dt.files; input.dispatchEvent(new Event("change", { bubbles: true })); };
+  const fileState = () => ({ count: $("#ticket-files-count").textContent, names: $$("#ticket-file-list .ticket-file__name").map((x) => x.textContent), note: $('#ticket-form [data-for="files"]').textContent });
   const errors = () => $$("#ticket-form .field__error").map((p) => p.textContent).filter(Boolean);
 
   // 계정 3개
@@ -32,11 +34,20 @@
   log("empty submit", { errors: errors(), saved: window.__sheets.tickets ? rows("tickets").length : 0 });
   type("#ticket-title", "뷰어가 쓴 티켓"); type("#ticket-content", "첫 줄\n둘째 줄 <b>태그</b>"); $("#ticket-priority").value = "매우 높음";
   log("counters", [$("#ticket-title-count").textContent, $("#ticket-content-count").textContent]);
+  // 이미지 첨부: png, jpg, jpeg 만, 최대 10장
+  pick(["a.png", "b.jpg", "note.txt"]);
+  log("picked 2 images + 1 text file", fileState());
+  pick(Array.from({ length: 10 }, (_, i) => "more" + i + ".jpeg"));
+  log("picked 10 more", { count: fileState().count, note: fileState().note });
+  for (let i = 0; i < 8; i++) $$("#ticket-file-list [data-remove-file]").pop().click();
+  log("removed 8", fileState());
+  log("nothing uploaded before submit", Object.keys(window.__files).length);
   // 닫았다 열어도 적던 내용이 남는다
   closeModals(); $("#open-ticket").click();
-  log("draft kept after closing", $("#ticket-title").value);
-  $("#ticket-submit").click(); await wait(300);
-  log("submitted", { modalClosed: $("#ticket-modal").hidden, toast: toastText(), formCleared: $("#ticket-title").value === "" && $("#ticket-content").value === "" && $("#ticket-priority").value === "중간" });
+  log("draft kept after closing", [$("#ticket-title").value, fileState().count]);
+  $("#ticket-submit").click(); await wait(600);
+  log("submitted", { modalClosed: $("#ticket-modal").hidden, toast: toastText(), formCleared: $("#ticket-title").value === "" && $("#ticket-content").value === "" && $("#ticket-priority").value === "중간", filesCleared: fileState().count });
+  log("images saved", { column: JSON.parse(rows("tickets")[0].images).map((x) => [x.name, /^drive:F\d+$/.test(x.url)]), drive: Object.keys(window.__files).map((id) => [window.__files[id].blob.name, window.__files[id].folder === "1f2X-d1rG5I85hYI8r-YNuNzE3MNOdieq" ? "image 폴더" : "다른 폴더"]) });
   log("sheet row", rows("tickets").map(r => [r.user_id, r.name, r.title, r.priority, r.content, !!r.created_at, r.checked_at, r.done_at]));
   await logout();
 
@@ -49,6 +60,12 @@
   log("content 1001", api("createTicket", { title: "t", priority: "중간", content: "나".repeat(1001) }, ED).field);
   log("content 1000 ok", api("createTicket", { title: "=1+1 수식처럼 보이는 제목", priority: "매우 낮음", content: "다".repeat(1000) }, ED).ok);
   log("bad priority", api("createTicket", { title: "t", priority: "긴급", content: "c" }, ED).field);
+  const eleven = Array.from({ length: 11 }, (_, i) => ({ name: i + ".png", url: "drive:F1" }));
+  log("11 images", api("createTicket", { title: "t", priority: "중간", content: "c", images: eleven }, ED).field);
+  log("bad image address dropped", [api("createTicket", { title: "주소가 이상한 첨부", priority: "중간", content: "c", images: [{ name: "x.png", url: "https://example.com/x.png" }, { name: "y.png", url: "drive:F1" }] }, ED).ok, rows("tickets").pop().images]);
+  log("viewer can upload a ticket image", api("ticketImage", { name: "v.png", mime: "image/png", data: btoa("x") }, VI).ok);
+  log("viewer cannot use the editor upload", api("upload", { kind: "image", name: "v.png", mime: "image/png", data: btoa("x") }, VI).message);
+  log("ticket image must be an image", api("ticketImage", { name: "v.html", mime: "text/html", data: btoa("x") }, VI).message);
   log("blank title", api("createTicket", { title: "   ", priority: "중간", content: "c" }, ED).field);
   log("sheet rows", rows("tickets").map(r => [r.name, r.title.slice(0, 12), r.priority, r.content.length]));
   log("bad field", api("setTicket", { id: rows("tickets")[0].id, field: "title", on: true }, AD).message);
@@ -64,13 +81,17 @@
   const table = () => $$("#ticket-list tbody tr").map(tr => [...tr.children].map((td, i) => i < 3 ? td.textContent.trim().slice(0, 14) : td.querySelector("input").checked));
   log("columns", $$("#ticket-list thead th").map(th => th.textContent));
   log("list (newest first)", table());
+  log("image counts in list", $$("#ticket-list tbody tr").map(tr => (tr.querySelector(".ticket-images-count") || {}).textContent || ""));
+  log("no images in list", $$("#ticket-list img").length);
   log("new marks", $$("#ticket-list tbody tr").map(tr => tr.classList.contains("is-new")));
 
   // 제목 → 내용, 작성자 → 이름·이메일·Permission
-  $$("#ticket-list [data-ticket-title]")[2].click();
-  log("content modal", { open: !$("#ticket-info-modal").hidden, title: $("#ticket-info-title").textContent, meta: $(".ticket-info__meta").textContent.replace(/\d{4}-\d{2}-\d{2} \d{2}:\d{2}/, "DATE").replace(/\s+/g, " ").trim(), content: $(".ticket-info__content").textContent, tagsEscaped: !$(".ticket-info__content b") });
+  $$("#ticket-list [data-ticket-title]")[3].click(); await wait(300);
+  log("content modal", { open: !$("#ticket-info-modal").hidden, title: $("#ticket-info-title").textContent, meta: $(".ticket-info__meta").textContent.replace(/\d{4}-\d{2}-\d{2} \d{2}:\d{2}/, "DATE").replace(/\s+/g, " ").trim(), content: $(".ticket-info__content").textContent, tagsEscaped: !$(".ticket-info__content b"), imagesTitle: ($(".ticket-info__images-title") || {}).textContent, images: $$(".ticket-info__images img").map((img) => [img.alt, /^blob:/.test(img.src)]), below: !!($(".ticket-info__content").compareDocumentPosition($(".ticket-info__images")) & 4) });
+  closeModals(); $$("#ticket-list [data-ticket-title]")[1].click();
+  log("content modal without images", $$(".ticket-info__images img").length);
   closeModals();
-  $$("#ticket-list [data-ticket-author]")[2].click();
+  $$("#ticket-list [data-ticket-author]")[3].click();
   log("author modal", { title: $("#ticket-info-title").textContent, info: $$(".ticket-info__list dd").map(d => d.textContent) });
   closeModals();
   $$("#ticket-list [data-ticket-author]")[0].click();
@@ -81,7 +102,7 @@
   const tick = async (row, field) => { const el = $$("#ticket-list tbody tr")[row].querySelector(`[data-ticket-check="${field}"]`); el.checked = !el.checked; el.dispatchEvent(new Event("change", { bubbles: true })); await wait(250); };
   await tick(0, "checked"); await tick(1, "checked");
   log("two checked", { list: table().map(r => r.slice(3)), dot: !$("#admin-tickets-dot").hidden, sheet: rows("tickets").map(r => [!!r.checked_at, r.checked_by, !!r.done_at]) });
-  await tick(2, "checked");
+  await tick(2, "checked"); await tick(3, "checked");
   log("all checked: dots", { tickets: !$("#admin-tickets-dot").hidden, admin: !$("#admin-dot").hidden });
   await tick(2, "done");
   log("done", { list: table().map(r => r.slice(3)), sheet: rows("tickets").map(r => [!!r.done_at, r.done_by]), rowClass: $$("#ticket-list tbody tr")[2].className });

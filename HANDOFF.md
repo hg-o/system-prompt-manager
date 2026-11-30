@@ -393,7 +393,8 @@ Image Prompt Manager(이전 이름: System Prompt Manager)의 화면 동작 규�
 | `listTrash` `{ tab }` / `restore` `{ tab, type, id }` | Editor · Admin | 휴지통 목록, 복원(맨 뒤 번호로). |
 | `emptyTrash` `{ tab }` | Admin | 휴지통을 비웁니다(행, 딸린 행, 다른 곳에서 쓰지 않는 Drive 파일). |
 | `listSubs` / `editSub` `{ op, id, name }` | 로그인한 사람 / Admin | BYK 하위 항목 목록 / 추가(`add`)·이름 변경(`rename`)·삭제(`delete`)·복원(`restore`)·완전히 삭제(`purge`). |
-| `createTicket` `{ title, priority, content }` | 모두 | 티켓 제출(`tickets` 시트에 한 줄 추가) |
+| `ticketImage` `{ name, mime, data }` | 모두 | 티켓에 붙일 이미지를 `image` 폴더에 올림 |
+| `createTicket` `{ title, priority, content, images }` | 모두 | 티켓 제출(`tickets` 시트에 한 줄 추가). 이미지는 10장까지 |
 | `listTickets` / `setTicket` `{ id, field, on }` | Admin | 티켓 목록 / 확인(`checked`)·처리 완료(`done`) 표시 |
 | `listUsers` / `setPermission` `{ id, permission }` | Admin | 계정 목록(이름, 이메일, Permission) / Permission 지정(빈칸이면 승인 대기로). |
 | `vote` `{ tab, comparisonId, letter, on }` | 로그인한 사람 | 비교 이미지의 실험안 이미지에 투표하거나 취소합니다. 그 비교 이미지의 최신 투표·의견을 돌려줍니다. |
@@ -488,3 +489,4 @@ Image Prompt Manager(이전 이름: System Prompt Manager)의 화면 동작 규�
 - 2026-11-30: 코드 정리(동작은 그대로). `tests/` 추가(헤드리스 Edge 테스트 13개, 서버 흉내, 화면별 스타일 스냅샷. 실행법은 `tests/README.md`). `style.css`에서 쓰이지 않는 규칙 46개 삭제, 같은 선택자 14곳 합침, 떠 있는 저장 상자 규칙을 한곳으로 모음. `Code.gs`와 `image.js`의 잠금 코드를 공통 함수로 정리(`parseLock_`, `lockRecords_`, `active_` / `askLock`, `askUnlock`, `forget`, `releaseAll`). **코드를 고친 뒤에는 `powershell -File testsun-all.ps1`로 확인하고, 동작을 일부러 바꿨으면 `-Update`로 기대 결과를 다시 저장합니다.** 버전 2026-11-30.11.
 - 2026-11-30: 코드 정리 재검증(코드 변경 없음, 테스트만 보강). 정리 전(`f980202`)과 정리 후 코드를 직접 비교: 화면 폭 18가지(320~1886px) × 화면 32개의 계산된 스타일 일치, 서버 테스트 6개의 저장 내용 전체(시트의 모든 행, Drive 파일, 스크립트 속성) 일치, CSS 합치기 14곳의 규칙 순서 영향 전수 분석(영향 없음). 테스트에 휴대폰 폭(`-Frame`), 저장 내용 덤프(`-Sheets`) 추가. 앞선 기록의 '폭 440' 확인은 실제로는 518px였음(헤드리스 Edge의 최소 창 폭).
 - 2026-12-01: Ticket 추가(PRD 4.14). 사이드바 `Ticket`(모든 권한, 작성 창), Admin 하위 메뉴 `Users`(`#/admin/users`)·`Ticket`(`#/admin/tickets`), 티켓 목록(작성자·제목·중요도·확인·처리 완료), 미확인 티켓 레드닷. 서버 요청 `createTicket` / `listTickets` / `setTicket`, 시트 `tickets`(열은 `Code.gs`의 `TICKET_COLUMNS`). `tickets`는 `TABLES`에 넣지 않았으므로 `readAll_`/`writeAll_`(프롬프트 저장)이 건드리지 않고, 티켓은 한 줄 추가·두 칸 수정으로만 바뀝니다. 화면 코드는 `app.js`의 `// ---------- Ticket ----------` 아래. 테스트 `tickets` 추가. `database.xlsx`에 `tickets` 시트 추가. 버전 2026-12-01.1.
+- 2026-12-01: 티켓에 이미지 첨부 추가(최대 10장, png·jpg·jpeg, 용량 제한 없음, Drive `image` 폴더). `tickets` 시트에 `images` 열(JSON) 추가: 이미 있는 시트에는 서버가 처음 쓸 때 머리글만 덧붙이고 기존 줄은 건드리지 않음. 서버 요청 `ticketImage` 추가(모든 권한. 기존 `upload`는 그대로 Editor · Admin). 목록에는 `이미지 N장`만, 이미지는 내용 창의 내용 아래. `image.js`가 올리기·보기 도구를 `ImagePage.files`로 내놓고 `app.js`가 씀. **주의:** 화면은 용량을 막지 않지만 Apps Script 요청 하나의 크기에는 한도가 있어(대략 수십 MB) 아주 큰 이미지는 올리다 실패할 수 있음. 실패하면 안내가 뜨고 다시 `제출`하면 이미 올린 것은 건너뜀. 버전 2026-12-01.2.

@@ -1,38 +1,38 @@
 viewport 1366x1256 dpr 1
-login: 387 elements, -446617008
-signup modal: 387 elements, 1230627218
-home (admin): 501 elements, 1097712768
-testing (admin): 736 elements, -752571099
-picking final: 737 elements, 1149907246
-done (admin): 603 elements, 621832862
-admin: 606 elements, 494425117
-admin tickets: 606 elements, 956864021
-ticket content: 611 elements, 408258473
-ticket author: 613 elements, 175733502
-ticket form: 613 elements, 531193617
-ticket form (errors): 613 elements, -1951186357
-subs modal: 661 elements, -1843447140
-home: 661 elements, -32394332
-done (editor): 661 elements, -1506568318
-testing (editor): 794 elements, 1633971467
-image viewer: 794 elements, -574593515
-trash modal: 795 elements, -1277905487
-delete modal: 799 elements, 2005750218
-confirm modal: 799 elements, 1349487151
-draft overview: 740 elements, 952558918
-image viewer (first of several): 741 elements, -649105489
-alert modal: 746 elements, -290796589
-draft overview (blocked): 746 elements, -1464539434
-prompt modal: 746 elements, 393211157
-experiment editor: 640 elements, -573365827
-experiment editor (temp saved): 642 elements, 1142298938
-experiment editor (title missing): 642 elements, 978377448
-experiment editor (unsaved changes): 642 elements, -1768874721
-draft overview (temp experiment): 749 elements, 1823396710
-design list: 655 elements, -1629202539
-design menu: 663 elements, 256954905
-design form: 652 elements, 960060803
-final version: 678 elements, 1598264305
-byk: 678 elements, -781961015
-gen prompt: 801 elements, -1042924670
-viewer: 668 elements, -238779062
+login: 398 elements, -1176228508
+signup modal: 398 elements, -842418202
+home (admin): 513 elements, -1608962443
+testing (admin): 748 elements, 1843815642
+picking final: 749 elements, -1309398621
+done (admin): 615 elements, -598354157
+admin: 618 elements, -449972782
+admin tickets: 618 elements, -924450002
+ticket content: 633 elements, -687457913
+ticket author: 625 elements, -798964361
+ticket form: 625 elements, 1209086392
+ticket form (errors): 625 elements, 1464228690
+subs modal: 673 elements, 1654861969
+home: 673 elements, -839031655
+done (editor): 673 elements, -950461705
+testing (editor): 806 elements, 831609344
+image viewer: 806 elements, 777072618
+trash modal: 807 elements, 931280294
+delete modal: 811 elements, -1212781409
+confirm modal: 811 elements, -440000924
+draft overview: 752 elements, 493707227
+image viewer (first of several): 753 elements, -250679356
+alert modal: 758 elements, 406240360
+draft overview (blocked): 758 elements, -141911861
+prompt modal: 758 elements, 1090248106
+experiment editor: 652 elements, -1070999214
+experiment editor (temp saved): 654 elements, -35201457
+experiment editor (title missing): 654 elements, 1146220157
+experiment editor (unsaved changes): 654 elements, -88793100
+draft overview (temp experiment): 761 elements, -1477217925
+design list: 667 elements, -786297110
+design menu: 675 elements, 1964708974
+design form: 664 elements, -520285352
+final version: 690 elements, -1991858106
+byk: 690 elements, -91726050
+gen prompt: 813 elements, 599688855
+viewer: 680 elements, -1610811809

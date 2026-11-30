@@ -1181,7 +1181,8 @@
   const imgSrc = (url) => fileCache[url] || (isDrive(url) ? BLANK : url);
   const driveAttr = (url) => (isDrive(url) && !fileCache[url] ? ` data-drive="${esc(url)}"` : "");
 
-  function storeFile(file, kind) {
+  // action: 서버 요청 이름. 기본은 "upload"(Editor · Admin), 티켓 첨부는 "ticketImage"(모든 권한)
+  function storeFile(file, kind, action = "upload") {
     if (!LIVE) return Promise.resolve({ name: file.name, url: URL.createObjectURL(file) });
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
@@ -1189,7 +1190,7 @@
       reader.onerror = () => reject(new Error("파일을 읽지 못했습니다."));
       reader.readAsDataURL(file);
     })
-      .then((data) => server("upload", { kind, name: file.name, mime: file.type, data }))
+      .then((data) => server(action, { kind, name: file.name, mime: file.type, data }))
       .then((res) => {
         if (!res.ok) throw new Error(res.message);
         fileCache[res.url] = URL.createObjectURL(file);
@@ -3095,5 +3096,12 @@
   // hasUnsaved / guardLeave: 메뉴 이동·로그아웃 때 app.js 가 저장 안 된 내용이 있는지 확인하는 데 쓴다
   // confirm / toast: app.js 의 화면(Admin, BYK 항목 관리)도 같은 확인 창과 안내를 쓴다
   // heartbeat, unlockOnClose 는 tests 에서 직접 부르려고 내놓는다 (타이머와 창 닫기는 흉내 낼 수 없어서)
-  window.ImagePage = { heartbeat, unlockOnClose, TABS, init, mount, leave, hasUnsaved, guardLeave, reset, setSubs, renameArea, dropArea, confirm: confirmBox, toast, poll: pollTick };
+  // files: 이미지 올리기·보기 도구. app.js 의 티켓 첨부가 쓴다
+  const files = {
+    isImage: (file) => IMAGE_EXT_RE.test(file.name) && IMAGE_TYPES.includes(file.type),
+    storeTicketImage: (file) => storeFile(file, "image", "ticketImage"),
+    img: (url, alt) => `<img src="${esc(imgSrc(url))}"${driveAttr(url)} alt="${esc(alt || "")}" />`, // Drive 이미지는 resolve() 가 채운다
+    resolve: resolveFiles,
+  };
+  window.ImagePage = { files, heartbeat, unlockOnClose, TABS, init, mount, leave, hasUnsaved, guardLeave, reset, setSubs, renameArea, dropArea, confirm: confirmBox, toast, poll: pollTick };
 })();

@@ -22,7 +22,7 @@ const APP_NAME = 'Image Prompt Manager';
 const APP_URL = 'https://script.google.com/a/macros/webtoon.com/s/AKfycbyJc5ZgXd7Jk5FWyN-SM906j4S5nTmPe5Ev6bbNwc78QeNRk8Cf06eXIZKpbLXGiy8F/exec';
 // 배포 버전. 코드를 고칠 때마다 올린다. build_gas.py 가 이 값을 html 파일 네 개에도 찍어 넣고,
 // 화면(로그인 화면 아래, 사이드바 아래)은 다섯 파일의 버전이 모두 같은지 보여준다 (붙여 넣지 않은 파일을 찾는 용도).
-const SERVER_VERSION = '2026-12-01.1';
+const SERVER_VERSION = '2026-12-01.2';
 
 const ROLES = ['Editor', 'Viewer']; // 권한 신청에서 고를 수 있는 권한
 const EDIT_ROLES = ['Editor', 'Admin']; // 내용을 고칠 수 있는 권한. Admin 은 여기에 더해 최종 선택·최종 확정, 계정 권한 지정, BYK 항목 관리, 휴지통 비우기를 한다
@@ -56,7 +56,9 @@ const TABLES = {
 };
 // Ticket (누구나 제출, Admin 이 확인). 프롬프트 저장(sync)과 무관하므로 TABLES 에 넣지 않는다:
 // readAll_ / writeAll_ 이 이 시트를 읽거나 다시 쓰지 않고, 티켓은 한 줄 추가·한 칸 수정으로만 바뀐다.
-const TICKET_COLUMNS = ['id', 'user_id', 'name', 'title', 'priority', 'content', 'created_at', 'checked_at', 'checked_by', 'done_at', 'done_by'];
+// images: 첨부 이미지 목록을 JSON 으로 적는다 [{ name, url: "drive:<파일 ID>" }] (최대 TICKET_IMAGES_MAX 장, 파일은 Drive 의 image 폴더)
+const TICKET_COLUMNS = ['id', 'user_id', 'name', 'title', 'priority', 'content', 'created_at', 'checked_at', 'checked_by', 'done_at', 'done_by', 'images'];
+const TICKET_IMAGES_MAX = 10;
 const TICKET_PRIORITIES = ['매우 높음', '높음', '중간', '낮음', '매우 낮음'];
 const TICKET_TITLE_MAX = 100;
 const TICKET_CONTENT_MAX = 1000;
@@ -125,6 +127,7 @@ function api(action, payload, token) {
       case 'listUsers': return admin ? listUsers_() : denied;
       case 'setPermission': return admin ? setPermission_(payload, user) : denied;
       case 'createTicket': return createTicket_(payload, user); // 모든 권한
+      case 'ticketImage': return upload_({ kind: 'image', name: payload.name, mime: payload.mime, data: payload.data }); // 티켓에 붙일 이미지 (모든 권한, image 폴더)
       case 'listTickets': return admin ? listTickets_() : denied;
       case 'setTicket': return admin ? setTicket_(payload, user) : denied;
       default: return { ok: false, message: '알 수 없는 요청입니다.' };
@@ -1335,7 +1338,23 @@ function setPermission_(p, user) {
 // 로그인한 사람은 누구나(Viewer 포함) 제출한다. Admin 만 목록을 보고 '확인', '처리 완료'를 표시한다.
 // 확인하지 않은 티켓(checked_at 이 빈 것)이 있으면 Admin 의 사이드바에 레드닷이 뜬다.
 
-/** payload: { title, priority, content } → { ok } 또는 { ok: false, field, message } */
+/** 화면이 보낸 첨부 이미지 목록에서 쓸 수 있는 것만 고른다 → [{ name, url }] */
+function ticketImages_(list) {
+  return (Array.isArray(list) ? list : [])
+    .filter(function (img) { return img && /^drive:[A-Za-z0-9_-]+$/.test(str_(img.url)); })
+    .map(function (img) { return { name: str_(img.name).slice(0, 200), url: str_(img.url) }; });
+}
+
+/** 시트의 images 칸(JSON) → [{ name, url }]. 비었거나 읽을 수 없으면 [] */
+function parseTicketImages_(text) {
+  try {
+    return ticketImages_(JSON.parse(text || '[]'));
+  } catch (e) {
+    return [];
+  }
+}
+
+/** payload: { title, priority, content, images: [{ name, url }] } → { ok } 또는 { ok: false, field, message } */
 function createTicket_(p, user) {
   const title = str_(p.title).trim();
   const content = str_(p.content).trim();
@@ -1343,12 +1362,14 @@ function createTicket_(p, user) {
   if (!title || title.length > TICKET_TITLE_MAX) return { ok: false, field: 'title', message: '제목은 1~' + TICKET_TITLE_MAX + '자로 입력해 주세요.' };
   if (TICKET_PRIORITIES.indexOf(priority) === -1) return { ok: false, field: 'priority', message: '중요도를 선택해 주세요.' };
   if (!content || content.length > TICKET_CONTENT_MAX) return { ok: false, field: 'content', message: '내용은 1~' + TICKET_CONTENT_MAX + '자로 입력해 주세요.' };
+  const images = ticketImages_(p.images);
+  if ((Array.isArray(p.images) ? p.images.length : 0) > TICKET_IMAGES_MAX) return { ok: false, field: 'files', message: '이미지는 ' + TICKET_IMAGES_MAX + '장까지 첨부할 수 있습니다.' };
 
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
     const table = readTable_('tickets');
-    const row = { id: newId_('tic'), user_id: user.id, name: user.name, title: title, priority: priority, content: content, created_at: now_(), checked_at: '', checked_by: '', done_at: '', done_by: '' };
+    const row = { id: newId_('tic'), user_id: user.id, name: user.name, title: title, priority: priority, content: content, created_at: now_(), checked_at: '', checked_by: '', done_at: '', done_by: '', images: images.length ? JSON.stringify(images) : '' };
     // 한 줄만 추가한다 (이미 있는 줄은 건드리지 않는다)
     const values = table.header.map(function (h) { return safe_(row[h]); });
     const at = table.sheet.getLastRow() + 1;
@@ -1378,6 +1399,7 @@ function ticketsOut_(table) {
       checkedBy: t.checked_by,
       done: !!t.done_at,
       doneBy: t.done_by,
+      images: parseTicketImages_(t.images),
       // 계정이 지워졌으면 제출할 때의 이름만 남는다 (Permission 은 빈칸)
       author: { id: t.user_id, name: who ? who.name : t.name, permission: who ? who.permission : '', exists: !!who },
     };

@@ -1550,3 +1550,24 @@ body.is-app .bg-blob { display: none; }
 @media (max-width: 760px) {
   .ticket-table { min-width: 560px; }
 }
+
+/* Ticket: 이미지 첨부 */
+.ticket-optional { font-weight: 400; color: var(--subtle); }
+.ticket-files__pick { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.ticket-files__pick .muted-sm { margin: 0; }
+.ticket-files__add { cursor: pointer; }
+.ticket-files { display: flex; flex-direction: column; gap: 6px; margin: 10px 0 0; padding: 0; list-style: none; }
+.ticket-files:empty { display: none; }
+.ticket-file { display: flex; align-items: center; gap: 8px; padding: 7px 8px 7px 12px; border: 1px solid var(--border); border-radius: 9px; background: #fafbfc; font-size: 13.5px; }
+.ticket-file__name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
+.ticket-file__size { flex: 0 0 auto; font-size: 12px; color: var(--subtle); font-variant-numeric: tabular-nums; }
+.ticket-file__remove { flex: 0 0 auto; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%; background: #e5e7eb; color: var(--text); font-size: 15px; line-height: 24px; cursor: pointer; }
+.ticket-file__remove:hover { background: #d1d5db; }
+/* 목록: 첨부 이미지 장수 */
+.ticket-images-count { flex: 0 0 auto; padding: 2px 8px; border-radius: 999px; background: #f1f2f4; color: var(--muted); font-size: 12px; font-weight: 600; white-space: nowrap; }
+/* 내용 창: 내용 아래에 첨부 이미지 */
+.ticket-info__images-title { margin: 18px 0 8px; font-size: 13px; font-weight: 700; color: var(--muted); }
+.ticket-info__images { display: flex; flex-direction: column; gap: 14px; margin: 0; padding: 0; list-style: none; }
+.ticket-info__images figure { margin: 0; }
+.ticket-info__images img { display: block; max-width: 100%; min-height: 40px; border: 1px solid var(--border); border-radius: 10px; background: #f3f4f6; }
+.ticket-info__images figcaption { margin-top: 5px; font-size: 12.5px; color: var(--subtle); overflow-wrap: anywhere; }

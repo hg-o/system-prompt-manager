@@ -691,10 +691,12 @@
   const PRIORITIES = ["매우 높음", "높음", "중간", "낮음", "매우 낮음"];
   const TICKET_TITLE_MAX = 100;
   const TICKET_CONTENT_MAX = 1000;
+  const TICKET_IMAGES_MAX = 10;
+  let ticketFiles = []; // 첨부하려고 고른 이미지 [{ file, stored: 올린 뒤의 { name, url } }]
   const ticketModal = $("#ticket-modal");
   const ticketForm = $("#ticket-form");
   const ticketInfoModal = $("#ticket-info-modal");
-  let tickets = null; // [{ id, title, priority, content, createdAt, checked, checkedBy, done, doneBy, author: { id, name, permission, exists } }]
+  let tickets = null; // [{ id, title, priority, content, images: [{ name, url }], createdAt, checked, checkedBy, done, doneBy, author: { id, name, permission, exists } }]
   let demoTickets = null;
 
   const ticketCounts = () => {
@@ -703,17 +705,54 @@
   };
   const ticketFieldError = (name, msg) => {
     ticketForm.querySelector(`[data-for="${name}"]`).textContent = msg || "";
-    ticketForm.elements[name].classList.toggle("is-invalid", !!msg);
+    if (name !== "files") ticketForm.elements[name].classList.toggle("is-invalid", !!msg);
   };
   function clearTicketErrors() {
-    ["title", "priority", "content"].forEach((name) => ticketFieldError(name, ""));
+    ["title", "priority", "content", "files"].forEach((name) => ticketFieldError(name, ""));
     showFormError($("#ticket-error"), "");
   }
   function resetTicketForm() {
     ticketForm.reset();
+    ticketFiles = [];
+    drawTicketFiles();
     clearTicketErrors();
     ticketCounts();
   }
+
+  // 첨부 이미지: 고른 파일의 이름만 보여준다. 서버에는 제출할 때 올린다 (작성을 그만두면 올라가는 파일이 없다)
+  const fileSize = (bytes) => (bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1)}MB` : `${Math.max(1, Math.round(bytes / 1024))}KB`);
+  function drawTicketFiles() {
+    $("#ticket-files-count").textContent = `${ticketFiles.length}/${TICKET_IMAGES_MAX}`;
+    $("#ticket-file-list").innerHTML = ticketFiles
+      .map(
+        (x, i) => `
+          <li class="ticket-file">
+            <span class="ticket-file__name">${esc(x.file.name)}</span>
+            <span class="ticket-file__size">${fileSize(x.file.size)}</span>
+            <button type="button" class="ticket-file__remove" data-remove-file="${i}" aria-label="${esc(x.file.name)} 빼기" title="빼기">×</button>
+          </li>`
+      )
+      .join("");
+  }
+  $("#ticket-files").addEventListener("change", (e) => {
+    const picked = [...e.target.files];
+    e.target.value = ""; // 같은 파일을 다시 고를 수 있게
+    const images = picked.filter((f) => window.ImagePage.files.isImage(f));
+    const room = TICKET_IMAGES_MAX - ticketFiles.length;
+    ticketFiles = ticketFiles.concat(images.slice(0, room).map((file) => ({ file, stored: null })));
+    drawTicketFiles();
+    const notes = [];
+    if (images.length < picked.length) notes.push("png, jpg, jpeg 파일만 첨부할 수 있습니다.");
+    if (images.length > room) notes.push(`이미지는 ${TICKET_IMAGES_MAX}장까지 첨부할 수 있습니다.`);
+    ticketFieldError("files", notes.join(" "));
+  });
+  $("#ticket-file-list").addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-remove-file]");
+    if (!btn) return;
+    ticketFiles.splice(Number(btn.dataset.removeFile), 1);
+    drawTicketFiles();
+    ticketFieldError("files", "");
+  });
 
   // 닫아도 적던 내용은 남겨 둔다 (제출하거나 로그아웃하면 지운다)
   $("#open-ticket").addEventListener("click", () => {
@@ -723,21 +762,27 @@
   });
   ticketForm.addEventListener("input", (e) => {
     ticketCounts();
-    if (e.target.name) ticketFieldError(e.target.name, "");
+    if (e.target.name && e.target.name !== "files") ticketFieldError(e.target.name, "");
+  });
+
+  // 시연용 첨부 이미지 (색 칸에 글자만 있는 그림)
+  const demoShot = (label, color) => ({
+    name: `[샘플] ${label}.png`,
+    url: "data:image/svg+xml;utf8," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="480" height="270"><rect width="480" height="270" fill="${color}"/><text x="240" y="145" font-family="sans-serif" font-size="26" font-weight="700" text-anchor="middle" fill="#374151">[샘플] ${label}</text></svg>`),
   });
 
   // 시연용 티켓 (정적 사이트). 작성자는 시연용 계정 목록의 사람들이다
   function demoTicketList() {
     if (!demoTickets)
       demoTickets = [
-        { id: "tic_sample3", userId: "jun.park@webtoon.com", name: "[샘플] 박준", title: "[샘플] 투표 화면에서 이미지가 늦게 뜹니다", priority: "높음", content: "[샘플] 의견수렴중 화면을 열면 이미지가 한참 뒤에 나옵니다.\n확인 부탁드립니다.", createdAt: "2026-11-30 14:20", checked: false, checkedBy: "", done: false, doneBy: "" },
+        { id: "tic_sample3", userId: "jun.park@webtoon.com", name: "[샘플] 박준", title: "[샘플] 투표 화면에서 이미지가 늦게 뜹니다", priority: "높음", content: "[샘플] 의견수렴중 화면을 열면 이미지가 한참 뒤에 나옵니다.\n확인 부탁드립니다.", images: [demoShot("화면 1", "#dbeafe"), demoShot("화면 2", "#fce7f3")], createdAt: "2026-11-30 14:20", checked: false, checkedBy: "", done: false, doneBy: "" },
         { id: "tic_sample2", userId: "minji.kim@webtoon.com", name: "[샘플] 김민지", title: "[샘플] BYK 항목 추가 요청", priority: "중간", content: "[샘플] BYK에 새 항목 하나를 추가해 주세요.", createdAt: "2026-11-28 10:05", checked: true, checkedBy: "[샘플] 관리자", done: false, doneBy: "" },
         { id: "tic_sample1", userId: "left@webtoon.com", name: "[샘플] 퇴사자", title: "[샘플] 권한 변경 요청", priority: "매우 낮음", content: "[샘플] Viewer에서 Editor로 바꿔 주세요.", createdAt: "2026-11-20 09:00", checked: true, checkedBy: "[샘플] 관리자", done: true, doneBy: "[샘플] 관리자" },
       ];
     const people = demoUsers || [];
     return demoTickets.map((t) => {
       const who = people.find((u) => u.id === t.userId);
-      return { ...t, author: { id: t.userId, name: who ? who.name : t.name, permission: who ? who.permission : "", exists: !!who } };
+      return { ...t, images: t.images || [], author: { id: t.userId, name: who ? who.name : t.name, permission: who ? who.permission : "", exists: !!who } };
     });
   }
 
@@ -759,6 +804,15 @@
     const btn = $("#ticket-submit");
     setLoading(btn, true);
     try {
+      // 첨부 이미지를 차례로 올린다 (이미 올린 것은 다시 올리지 않는다). 올린 뒤 티켓에 그 목록을 붙여 제출한다
+      for (let i = 0; i < ticketFiles.length; i++) {
+        if (ticketFiles[i].stored) continue;
+        showFormError($("#ticket-error"), "");
+        ticketFieldError("files", `이미지를 올리는 중입니다 (${i + 1}/${ticketFiles.length})…`);
+        ticketFiles[i].stored = await window.ImagePage.files.storeTicketImage(ticketFiles[i].file);
+      }
+      ticketFieldError("files", "");
+      v.images = ticketFiles.map((x) => x.stored);
       let data = { ok: true };
       if (LIVE) data = await window.Backend.call("createTicket", v);
       else {
@@ -776,6 +830,7 @@
       window.ImagePage.toast("티켓을 제출했습니다.");
       loadTickets(); // Admin 이면 목록과 레드닷을 바로 맞춘다
     } catch (err) {
+      ticketFieldError("files", "");
       showFormError($("#ticket-error"), (err && err.message) || "서버에 연결하지 못했습니다.");
     } finally {
       setLoading(btn, false);
@@ -814,6 +869,7 @@
               <span class="ticket-title">
                 ${t.checked ? "" : `<span class="red-dot" role="img" aria-label="확인하지 않은 티켓"></span>`}
                 <button type="button" class="design-link" data-ticket-title="${esc(t.id)}">${esc(t.title)}</button>
+                ${t.images.length ? `<span class="ticket-images-count">이미지 ${t.images.length}장</span>` : ""}
               </span>
             </td>
             <td>${prioChip(t.priority)}</td>
@@ -843,13 +899,19 @@
     const authorBtn = e.target.closest("[data-ticket-author]");
     const t = tickets.find((x) => x.id === (titleBtn ? titleBtn.dataset.ticketTitle : authorBtn ? authorBtn.dataset.ticketAuthor : ""));
     if (!t) return;
-    if (titleBtn)
+    if (titleBtn) {
+      // 내용 아래에 첨부 이미지를 보여준다
+      const images = t.images.length
+        ? `<p class="ticket-info__images-title">첨부 이미지 ${t.images.length}장</p>
+           <ul class="ticket-info__images">${t.images.map((img) => `<li><figure>${window.ImagePage.files.img(img.url, img.name)}<figcaption>${esc(img.name)}</figcaption></figure></li>`).join("")}</ul>`
+        : "";
       showTicketInfo(
         t.title,
         `<p class="ticket-info__meta">${prioChip(t.priority)}<span>${esc(t.author.name)}</span><span>${esc(t.createdAt)}</span></p>
-         <p class="ticket-info__content">${esc(t.content)}</p>`
+         <p class="ticket-info__content">${esc(t.content)}</p>${images}`
       );
-    else
+      window.ImagePage.files.resolve();
+    } else
       showTicketInfo(
         "작성자",
         `<dl class="ticket-info__list">

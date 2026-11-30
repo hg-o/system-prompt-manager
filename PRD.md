@@ -271,6 +271,8 @@
 | --- | --- |
 | FR-K1 | 사이드바에 `Ticket` 메뉴를 둡니다(Gen Prompt 아래). 로그인한 사람 누구에게나 보입니다(Viewer 포함). 누르면 화면을 옮기지 않고 작성 창을 띄웁니다. |
 | FR-K2 | 작성 창의 입력: **제목**(필수, 100자 이내), **중요도**(`매우 높음` / `높음` / `중간` / `낮음` / `매우 낮음`, 기본 `중간`), **내용**(필수, 1000자 이내). 제목과 내용 옆에 글자 수를 보여줍니다. |
+| FR-K11 | 작성 창에서 이미지를 **최대 10장** 첨부할 수 있습니다(선택, png · jpg · jpeg). 용량 제한은 두지 않습니다. 고른 파일은 이름과 크기를 목록으로 보여주고 `×`로 뺄 수 있습니다. 이미지가 아닌 파일이나 10장을 넘는 파일은 넣지 않고 안내합니다. 파일은 `제출`을 누를 때 차례로 올리며(진행 상황 표시), 작성을 그만두면 올라가는 파일이 없습니다. 이미지는 Drive의 `image` 폴더에 저장합니다. |
+| FR-K12 | 목록에서는 제목 옆에 `이미지 N장`만 보여주고(없으면 표시하지 않음), 이미지는 제목을 눌러 여는 내용 창에서 내용 아래에 보여줍니다. |
 | FR-K3 | `제출`을 누르면 저장하고 창을 닫은 뒤 "티켓을 제출했습니다."를 띄웁니다. 빈 칸이 있으면 그 칸 아래에 안내를 보여주고 제출하지 않습니다. 창을 닫아도 적던 내용은 남고, 제출하거나 로그아웃하면 지웁니다. |
 | FR-K4 | 제출된 티켓은 Admin · Ticket 화면에서만 볼 수 있습니다(Admin만). 작성자 본인도 자기가 낸 티켓을 다시 볼 수 없습니다. |
 | FR-K5 | 목록의 열은 **작성자, 제목, 중요도, 확인, 처리 완료**입니다. 최신순으로 보여줍니다. |
@@ -515,7 +517,8 @@
 | `editSub` | Admin | `{ op, id, name }` | `op`: `add` / `rename` / `delete` / `restore` / `purge`(삭제한 항목과 그 버전 전체를 완전히 지움) |
 | `listUsers` | Admin | - | 계정 목록(이름, 이메일, Permission, 신청한 권한). 비밀번호 관련 열은 내려 주지 않음 |
 | `setPermission` | Admin | `{ id, permission }` | Permission 지정(`Admin` / `Editor` / `Viewer` / 빈칸). 자기 계정은 바꿀 수 없음 |
-| `createTicket` | 모두 | `{ title, priority, content }` | 티켓 제출. `tickets` 시트에 한 줄 추가. 검사에 걸리면 `{ ok: false, field, message }` |
+| `ticketImage` | 모두 | `{ name, mime, data(base64) }` | 티켓에 붙일 이미지를 `image` 폴더에 올림 → `{ name, url: "drive:<파일 ID>" }`. png · jpg · jpeg만 |
+| `createTicket` | 모두 | `{ title, priority, content, images: [{ name, url }] }` | 티켓 제출. 이미지는 10장까지, `drive:` 주소가 아닌 것은 버림. `tickets` 시트에 한 줄 추가. 검사에 걸리면 `{ ok: false, field, message }` |
 | `listTickets` | Admin | - | 티켓 목록(최신순). 작성자의 지금 이름·Permission 포함 |
 | `setTicket` | Admin | `{ id, field: "checked" \| "done", on }` | 확인 / 처리 완료 표시. 그 줄의 두 칸(`…_at`, `…_by`)만 바꾸고 최신 목록을 돌려줌 |
 

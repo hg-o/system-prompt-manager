@@ -28,7 +28,7 @@ admin nav / dot: [false,false]
 admin table: ["admin나|admin@webtoon.com|Admin|self","[샘플] 김민지|minji.kim@webtoon.com|Editor","[샘플] 박준|jun.park@webtoon.com|Viewer","[샘플] 이소라|sora.lee@webtoon.com||●|신청: Editor"]
 after grant: dot hidden: [true,0]
 admin dot still on for an unchecked ticket: [true,true]
-demo tickets: ["[샘플] 투표 화면에서 이미지가 늦게 뜹니다|높음|--","[샘플] BYK 항목 추가 요청|중간|v-","[샘플] 권한 변경 요청|매우 낮음|vv"]
+demo tickets: ["[샘플] 투표 화면에서 이미지가 늦게 뜹니다\n                이미지 2장|높음|--","[샘플] BYK 항목 추가 요청|중간|v-","[샘플] 권한 변경 요청|매우 낮음|vv"]
 after checking it: dots: [true,true]
 author who left: ["[샘플] 퇴사자","left@webtoon.com","(계정 없음)"]
 admin: pick button: true
