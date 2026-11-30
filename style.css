@@ -1536,14 +1536,23 @@ body.is-app .bg-blob { display: none; }
 }
 .image-modal__empty svg { width: 56px; height: 56px; }
 
-/* 실험안 작성: 임시저장·저장 버튼 줄이 화면 아래에 떠서 스크롤을 따라다닌다 */
+/* 실험안 작성: 임시저장·저장 버튼 상자가 화면 오른쪽 아래에 고정되어 스크롤해도 항상 보인다 */
 .exp__footer {
-  position: sticky;
-  bottom: 0;
-  z-index: 4;
-  margin: 20px -22px -22px;
-  padding: 12px 22px;
-  border-radius: 0 0 14px 14px;
+  position: fixed;
+  right: max(28px, calc((100vw - 220px - 1120px) / 2 + 28px));
+  bottom: 20px;
+  z-index: 6;
+  max-width: calc(100vw - 32px);
+  margin: 0;
+  padding: 10px 12px 10px 16px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
   background: #fff;
-  box-shadow: 0 -8px 16px -12px rgba(17, 24, 39, .35);
+  box-shadow: 0 12px 32px -10px rgba(17, 24, 39, .4);
+}
+.exp__footer .exp__note { flex: 0 1 auto; }
+.exp__footer .exp__note:empty { display: none; }
+.exp__footer .btn { flex: 0 0 auto; white-space: nowrap; }
+@media (max-width: 760px) {
+  .exp__footer { right: 16px; bottom: 16px; flex-wrap: nowrap; }
 }
