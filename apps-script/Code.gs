@@ -17,9 +17,12 @@ const SPREADSHEET_ID = '1DZaLuzsIrT3cKZqDXv-Z65bEuGMi1Vah8TchlGrsahg';
 const FILE_FOLDER_ID = '1fIqCf20F-NU1eT7OnYY6yZpVYuYDhH7A';
 const IMAGE_FOLDER_ID = '1f2X-d1rG5I85hYI8r-YNuNzE3MNOdieq';
 const APP_NAME = 'Image Prompt Manager';
+// 웹 앱 주소 (…/exec). '링크 공유'로 만드는 주소의 앞부분이다. 새 배포를 만들어 주소가 바뀌면 이 값도 바꾼다.
+// 비워 두면 Apps Script 가 알려 주는 주소를 쓴다 (배포 방식에 따라 /dev 주소가 나올 수 있어 직접 적어 두었다).
+const APP_URL = 'https://script.google.com/a/macros/webtoon.com/s/AKfycbyJc5ZgXd7Jk5FWyN-SM906j4S5nTmPe5Ev6bbNwc78QeNRk8Cf06eXIZKpbLXGiy8F/exec';
 // 배포 버전. 코드를 고칠 때마다 올린다. build_gas.py 가 이 값을 html 파일 네 개에도 찍어 넣고,
 // 화면(로그인 화면 아래, 사이드바 아래)은 다섯 파일의 버전이 모두 같은지 보여준다 (붙여 넣지 않은 파일을 찾는 용도).
-const SERVER_VERSION = '2026-11-30.2';
+const SERVER_VERSION = '2026-11-30.3';
 
 const ROLES = ['Editor', 'Viewer']; // 권한 신청에서 고를 수 있는 권한
 const EDIT_ROLES = ['Editor', 'Admin']; // 내용을 고칠 수 있는 권한. Admin 은 여기에 더해 최종 선택·최종 확정, 계정 권한 지정, BYK 항목 관리, 휴지통 비우기를 한다
@@ -84,7 +87,7 @@ function api(action, payload, token) {
     payload = payload || {};
     if (action === 'login') return login_(payload);
     if (action === 'signup') return signup_(payload);
-    if (action === 'version') return { ok: true, version: SERVER_VERSION };
+    if (action === 'version') return { ok: true, version: SERVER_VERSION, url: appUrl_() };
 
     // 토큰이 맞아도 그 사이에 권한이나 승인 상태가 바뀌었으면 바로 로그아웃시킨다
     const tokenUser = verifyToken_(token);
@@ -117,6 +120,16 @@ function api(action, payload, token) {
   } catch (err) {
     console.error(err);
     return { ok: false, message: (err && err.userMessage) || '서버 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.' };
+  }
+}
+
+/** 웹 앱 주소 (…/exec). 화면이 iframe 안에 있어 스스로 알 수 없으므로 서버가 알려 준다. */
+function appUrl_() {
+  if (APP_URL) return APP_URL;
+  try {
+    return ScriptApp.getService().getUrl() || '';
+  } catch (e) {
+    return '';
   }
 }
 

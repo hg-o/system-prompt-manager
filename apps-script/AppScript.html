@@ -1,5 +1,5 @@
 <script>
-window.__BUILD = window.__BUILD || {}; window.__BUILD.app = "2026-11-30.2";
+window.__BUILD = window.__BUILD || {}; window.__BUILD.app = "2026-11-30.3";
 (function () {
   "use strict";
 
@@ -105,7 +105,10 @@ window.__BUILD = window.__BUILD || {}; window.__BUILD.app = "2026-11-30.2";
       else show(`파일 버전이 서로 다릅니다 · ${files.map(([name, v]) => `${name} ${v}`).join(" · ")}`, true);
     };
     callServer("version")
-      .then((data) => report(data && data.ok ? data.version : ""))
+      .then((data) => {
+        appUrl = (data && data.url) || "";
+        report(data && data.ok ? data.version : "");
+      })
       .catch(() => report(""));
   }
 
@@ -249,6 +252,8 @@ window.__BUILD = window.__BUILD || {}; window.__BUILD.app = "2026-11-30.2";
 
   // ---------- 화면 이동 (해시 라우팅) ----------
   // #/home, #/feature, #/byk, #/byk/하위항목(예: #/byk/COVER_ENHANCE), #/gen-prompt, #/admin(Admin 만)
+  // 영역 주소 뒤에 /v/버전 id/단계 가 붙으면 그 버전의 그 단계 화면을 연다 (예: #/feature/v/ver_ab12/testing, #/byk/COVER_ENHANCE/v/ver_ab12/testing).
+  // 화면에서 버전이나 단계를 바꾸면 주소도 따라 바뀌므로, 주소를 복사하거나 '링크 공유' 버튼으로 그 화면을 공유할 수 있다.
   // BYK 처럼 하위 항목이 있는 영역은 드롭다운만 보여주고, 항목을 골라야 화면(폼)이 나온다
   // (예전 주소 #/image/feature 등으로 들어와도 같은 화면을 보여준다)
   const APP_NAME = "Image Prompt Manager";
@@ -292,6 +297,31 @@ window.__BUILD = window.__BUILD || {}; window.__BUILD.app = "2026-11-30.2";
   }
 
   let shownHash = ""; // 지금 화면에 보이는 주소 (저장 안 된 실험안 경고에서 취소하면 여기로 되돌린다)
+  let areaBase = ""; // 지금 영역의 주소 (#/feature, #/byk/COVER_ENHANCE). 버전·단계는 그 뒤에 붙는다
+  let appUrl = ""; // 웹 앱 주소 (…/exec). Apps Script 안에서는 화면이 iframe 이라 서버가 알려준다
+
+  const viewHash = (q) => (q ? `${areaBase}/v/${encodeURIComponent(q.version)}/${q.stage}` : areaBase);
+
+  // image.js 가 부른다: 지금 보는 버전과 단계를 주소창에 반영한다 (화면은 다시 그리지 않는다)
+  function setLocation(q) {
+    const hash = viewHash(q);
+    if (!areaBase || hash === getHash()) return;
+    if (LIVE) {
+      liveHash = hash;
+      try {
+        google.script.history.replace(null, {}, hash.replace(/^#/, ""));
+      } catch (err) {
+        // 주소창에 반영하지 못해도 화면은 그대로 쓴다
+      }
+    } else history.replaceState(null, "", location.pathname + location.search + hash);
+    shownHash = hash;
+  }
+
+  // image.js 가 부른다: 그 버전의 그 단계 화면으로 바로 들어오는 주소 ('링크 공유' 버튼)
+  function shareUrl(q) {
+    const base = LIVE ? appUrl : location.origin + location.pathname + location.search;
+    return base && areaBase ? base + viewHash(q) : "";
+  }
 
   function route() {
     if (!currentUser) return;
@@ -306,6 +336,10 @@ window.__BUILD = window.__BUILD || {}; window.__BUILD.app = "2026-11-30.2";
     }
     const area = window.ImagePage.TABS.find((t) => t.key === key); // Feature / BYK / Gen Prompt 중 하나, 없으면 Home
     const sub = (area && area.subs && area.subs.find((s) => s === subKey)) || null; // 고른 하위 항목 (없으면 null)
+    // 주소에 버전과 단계가 있으면 (…/v/버전 id/단계) 그 화면을 연다
+    const rest = (parts[0] === "image" ? parts.slice(1) : parts).slice(area && area.subs ? 2 : 1);
+    const open = rest[0] === "v" && rest[1] ? { version: rest[1], stage: rest[2] || "" } : null;
+    areaBase = area && (!area.subs || sub) ? `#/${area.key}${sub ? `/${encodeURIComponent(sub)}` : ""}` : "";
     const admin = key === "admin" && isAdmin(); // Admin 화면 (Admin 이 아니면 Home)
     const navKey = area ? area.key : admin ? "admin" : "home";
     const page = area ? "prompt" : admin ? "admin" : "home";
@@ -347,6 +381,9 @@ window.__BUILD = window.__BUILD || {}; window.__BUILD.app = "2026-11-30.2";
           user: currentUser,
           canEdit: currentUser.role === "Editor" || currentUser.role === "Admin",
           isAdmin: isAdmin(), // 최종 선택·최종 확정·휴지통 비우기는 Admin 만
+          open,
+          setLocation,
+          shareUrl,
         });
       else window.ImagePage.leave();
     } else window.ImagePage.leave(); // 열어 둔 수정 페이지를 닫고 수정 잠금을 푼다

@@ -672,6 +672,9 @@
   const LOCK =
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></svg>';
 
+  const LINK =
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1" /><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" /></svg>';
+
   const VIEW_DEFAULTS = {
     cmpError: null,
     opinionDraft: {},
@@ -704,6 +707,7 @@
     tabState().exp = null;
   }
 
+  // options.open: 주소(공유 링크)로 들어온 버전과 단계 { version: 버전 id, stage }. 불러온 뒤 그 화면을 연다 (render)
   function mount(container, options) {
     const first = !ctx || ctx.container !== container;
     if (ctx && ctx.tab !== options.tab) resetView();
@@ -1156,6 +1160,39 @@
     ui.closeModal(confirmModal);
     if (run) run();
   });
+
+  // ---------- 링크 공유 ----------
+  // 글을 클립보드에 복사한다 → 됐는지(Promise<boolean>). 브라우저가 막으면 예전 방식으로 한 번 더 해 본다
+  function copyText(text) {
+    const legacy = () => {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.setAttribute("readonly", "");
+      ta.style.cssText = "position:fixed;top:0;left:0;opacity:0";
+      document.body.appendChild(ta);
+      ta.select();
+      let ok = false;
+      try {
+        ok = document.execCommand("copy");
+      } catch (err) {
+        ok = false;
+      }
+      ta.remove();
+      return ok;
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) return navigator.clipboard.writeText(text).then(() => true, legacy);
+    return Promise.resolve(legacy());
+  }
+
+  // 그 버전의 의견수렴중(투표) 화면으로 바로 들어오는 링크를 복사한다
+  function shareLink(v) {
+    const url = ctx.shareUrl({ version: v.id, stage: "testing" });
+    if (!url) return alertBox("링크를 만들지 못했습니다.", ["화면을 새로고침한 뒤 다시 시도해 주세요."]);
+    copyText(url).then((ok) => {
+      if (ok) toast(`V${v.no} 의견수렴중 화면의 링크를 복사했습니다.`);
+      else alertBox("링크를 복사하지 못했습니다. 아래 주소를 직접 복사해 주세요.", [url]);
+    });
+  }
 
   // ---------- 안내 창 (확인 버튼만) ----------
   function alertBox(title, lines) {
@@ -1873,8 +1910,24 @@
         </section>`;
       return;
     }
+    // 주소(공유 링크)로 들어왔으면 그 버전의 그 단계 화면을 연다. 버전이 없어졌으면 최신 버전을 연다
+    if (ctx.open) {
+      const want = ctx.open;
+      ctx.open = null;
+      const pos = versions.findIndex((x) => x.id === want.version);
+      const cur = currentVersion();
+      if (pos === -1 || !cur || cur.id !== want.version || viewOf(cur) !== want.stage) {
+        const ts = tabState();
+        resetView();
+        ts.selected = pos === -1 || pos === versions.length - 1 ? null : pos;
+        ts.view = pos === -1 || stageIdx(want.stage) === -1 ? null : want.stage;
+        ts.exp = null;
+      }
+      if (pos === -1 && versions.length) toast("링크의 버전을 찾을 수 없어 최신 버전을 열었습니다.");
+    }
     // 버전을 모두 지운 경우
     if (!versions.length) {
+      ctx.setLocation(null);
       ctx.container.innerHTML = `
         <section class="panel">
           <div class="empty-state">
@@ -1895,6 +1948,7 @@
     const latest = versions.length - 1;
     const n = v.experiments.length;
     const view = viewOf(v);
+    ctx.setLocation({ version: v.id, stage: view }); // 주소창에 지금 보는 버전과 단계를 반영한다 (주소를 복사해 공유할 수 있게)
 
     // 버전 드롭다운: V2 : 대표 설계안 제목 (현재)
     const short = (t) => (t.length > 40 ? `${t.slice(0, 40)}…` : t);
@@ -1944,6 +1998,9 @@
            <button type="button" class="btn btn--primary btn--sm" data-action="pick-confirm" ${ctx.picking.letter ? "" : "disabled"}>확정</button>`
         : `<button type="button" class="btn btn--primary btn--sm" data-action="pick-start" ${n ? "" : "disabled"}>최종 선택</button>`;
     else if (overview && ctx.canEdit && at("testing", "testing")) sectionActions = `<span class="admin-only">최종 선택은 Admin만 할 수 있습니다.</span>`;
+    // 의견수렴중 화면: 이 버전의 투표 화면으로 바로 들어오는 링크를 복사한다 (누구에게나 보인다)
+    if (overview && view === "testing" && !picking)
+      sectionActions = `<button type="button" class="btn btn--outline btn--sm" data-action="share-link" title="이 버전의 의견수렴중(투표) 화면으로 바로 들어오는 링크를 복사합니다">${LINK}링크 공유</button>${sectionActions}`;
     // 대표 설계안 제목: 실험안 작성부터의 모든 단계 화면에서 버전·상태 블록 아래(실험안 위)에 두고, 스크롤하면 화면 위에 붙는다
     const pinned =
       !inDesign && mainTitle(v)
@@ -2549,6 +2606,9 @@
           break;
         case "open-trash":
           openTrash();
+          break;
+        case "share-link":
+          shareLink(v);
           break;
         case "go-back":
           goBack(v);

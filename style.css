@@ -1436,6 +1436,9 @@ body.is-app .bg-blob { display: none; }
 .breadcrumb__sep { flex: 0 0 auto; }
 .version-actions { flex-wrap: wrap; justify-content: flex-end; }
 .version-actions .btn { white-space: nowrap; }
+.exp-section__actions { align-items: center; }
+.exp-section__actions .btn { white-space: nowrap; }
+.exp-section__actions .btn svg { width: 15px; height: 15px; flex: 0 0 auto; }
 .design { max-width: 100%; }
 .rte__bar { flex-wrap: wrap; }
 .exp-section__actions { flex-wrap: wrap; justify-content: flex-end; }

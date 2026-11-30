@@ -47,6 +47,7 @@ python build_gas.py
 | `SPREADSHEET_ID` | 스프레드시트 `database` |
 | `FILE_FOLDER_ID` | Drive 폴더 `file` (실험 설계안 파일: html, pptx, pdf, word) |
 | `IMAGE_FOLDER_ID` | Drive 폴더 `image` (비교 이미지: png, jpg, jpeg) |
+| `APP_URL` | 웹 앱 주소(`…/exec`). `링크 공유` 버튼이 만드는 주소의 앞부분. **새 배포를 만들어 주소가 바뀌면 이 값도 바꿉니다** |
 
 ### 계정 승인
 
