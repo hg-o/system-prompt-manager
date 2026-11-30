@@ -43,6 +43,10 @@
   q('[data-action="pick-start"]').click(); q('[data-exp-row]').click(); snap("picking final");
   q('[data-action="pick-confirm"]').click(); if (!document.getElementById("confirm-modal").hidden) document.getElementById("confirm-ok").click(); await wait(50); snap("done (admin)");
   await nav("admin"); await wait(300); snap("admin");
+  document.querySelector('[data-subnav="admin-tickets"]').click(); await wait(100); snap("admin tickets");
+  document.querySelector("[data-ticket-title]").click(); snap("ticket content"); closeAll();
+  document.querySelector("[data-ticket-author]").click(); snap("ticket author"); closeAll();
+  document.getElementById("open-ticket").click(); snap("ticket form"); document.getElementById("ticket-submit").click(); snap("ticket form (errors)"); closeAll();
   await nav("byk"); document.getElementById("sub-manage").click(); await wait(100); snap("subs modal"); closeAll();
   document.getElementById("logout").click(); await wait(50);
 

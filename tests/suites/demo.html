@@ -79,7 +79,15 @@
   await nav("admin");
   log("admin table", [...document.querySelectorAll("#admin-list tbody tr")].map(tr => tr.children[0].textContent.trim() + "|" + tr.children[1].textContent + "|" + tr.querySelector("select").value + (tr.querySelector(".red-dot") ? "|●" : "") + (tr.querySelector("select").disabled ? "|self" : "") + (tr.querySelector(".perm__req") ? "|" + tr.querySelector(".perm__req").textContent : "")));
   const sel = [...document.querySelectorAll("#admin-list select")].pop(); sel.value = "Viewer"; sel.dispatchEvent(new Event("change", {bubbles:true}));
-  log("after grant: dot hidden", [$("#admin-dot").hidden, document.querySelectorAll("#admin-list .red-dot").length]);
+  log("after grant: dot hidden", [$("#admin-users-dot").hidden, document.querySelectorAll("#admin-list .red-dot").length]);
+  // Admin 줄의 레드닷은 확인하지 않은 티켓이 있어도 붙는다 (시연용 티켓 1개가 미확인)
+  log("admin dot still on for an unchecked ticket", [!$("#admin-dot").hidden, !$("#admin-tickets-dot").hidden]);
+  document.querySelector('[data-subnav="admin-tickets"]').click(); await wait(60);
+  log("demo tickets", [...document.querySelectorAll("#ticket-list tbody tr")].map(tr => tr.children[1].textContent.trim() + "|" + tr.children[2].textContent.trim() + "|" + [...tr.querySelectorAll("input")].map(i => i.checked ? "v" : "-").join("")));
+  document.querySelector('#ticket-list tr.is-new [data-ticket-check="checked"]').click(); await wait(30);
+  log("after checking it: dots", [$("#admin-dot").hidden, $("#admin-tickets-dot").hidden]);
+  document.querySelectorAll("[data-ticket-author]")[2].click();
+  log("author who left", [...document.querySelectorAll(".ticket-info__list dd")].map(d => d.textContent)); document.querySelector("#ticket-info-modal .modal__close").click();
   await nav("feature");
   q('[data-action="select-version"]').value = "1"; q('[data-action="select-version"]').dispatchEvent(new Event("change", {bubbles:true})); await wait(30);
   log("admin: pick button", !!q('[data-action="pick-start"]'));

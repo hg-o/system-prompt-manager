@@ -70,12 +70,27 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 21h8" /><path d="M21.17 6.81a2.83 2.83 0 0 0-4-4L3.84 16.15a2 2 0 0 0-.5.83l-1.32 4.35a.5.5 0 0 0 .62.62l4.35-1.32a2 2 0 0 0 .83-.5z" /></svg>
           Gen Prompt
         </a>
-        <!-- Admin 에게만 보인다. Permission 이 빈칸인 계정이 있으면 레드닷이 붙는다 -->
-        <a class="nav-item" data-nav="admin" data-admin-only href="#/admin" hidden>
+        <!-- Ticket: 누구나(Viewer 포함) 작성한다. 누르면 작성 창이 열린다 (화면을 옮기지 않는다) -->
+        <button type="button" class="nav-item nav-item--button" id="open-ticket">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9V7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v2a3 3 0 0 0 0 6v2a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-2a3 3 0 0 0 0-6z" /><path d="M14 5v2M14 11v2M14 17v2" /></svg>
+          Ticket
+        </button>
+        <!-- Admin 에게만 보인다. 하위 메뉴 Users, Ticket. Permission 이 빈칸인 계정이나 확인하지 않은 티켓이 있으면 레드닷이 붙는다 -->
+        <a class="nav-item" data-nav="admin" data-admin-only href="#/admin/users" hidden>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20v-.5a6 6 0 0 1 6-6h1a6 6 0 0 1 6 6v.5" /><path d="M17 4.5a3.5 3.5 0 0 1 0 7M18.5 14a6 6 0 0 1 3 5.2V20" /></svg>
           Admin
-          <span class="red-dot nav-item__dot" id="admin-dot" role="img" aria-label="권한을 주지 않은 계정이 있습니다" hidden></span>
+          <span class="red-dot nav-item__dot" id="admin-dot" role="img" aria-label="권한을 주지 않은 계정이나 확인하지 않은 티켓이 있습니다" hidden></span>
         </a>
+        <div class="nav-sub" data-admin-only hidden>
+          <a class="nav-subitem" data-subnav="admin-users" href="#/admin/users">
+            Users
+            <span class="red-dot nav-item__dot" id="admin-users-dot" role="img" aria-label="권한을 주지 않은 계정이 있습니다" hidden></span>
+          </a>
+          <a class="nav-subitem" data-subnav="admin-tickets" href="#/admin/tickets">
+            Ticket
+            <span class="red-dot nav-item__dot" id="admin-tickets-dot" role="img" aria-label="확인하지 않은 티켓이 있습니다" hidden></span>
+          </a>
+        </div>
       </nav>
       <p class="sidebar__version" id="app-version" hidden></p>
     </aside>
@@ -154,10 +169,19 @@
 
       <!-- Admin 화면 (Admin 만): 계정 목록. app.js 가 그린다 -->
       <main class="page" data-page="admin" hidden>
-        <h1 class="page__title">Admin</h1>
+        <h1 class="page__title">Admin · Users</h1>
         <section class="panel">
           <p class="cmp-guide">Permission을 지정하면 그 계정이 승인되어 로그인할 수 있습니다. 빈칸은 아직 권한을 주지 않은 계정입니다. 바꾼 계정은 바로 로그아웃됩니다.</p>
           <div id="admin-list"></div>
+        </section>
+      </main>
+
+      <!-- Admin · Ticket: 제출된 티켓 목록 (Admin 만) -->
+      <main class="page" data-page="admin-tickets" hidden>
+        <h1 class="page__title">Admin · Ticket</h1>
+        <section class="panel">
+          <p class="cmp-guide">제목을 누르면 내용을, 작성자를 누르면 작성자 정보를 볼 수 있습니다. 확인하지 않은 티켓이 있으면 메뉴에 빨간 점이 붙습니다.</p>
+          <div id="ticket-list"></div>
         </section>
       </main>
     </div>
@@ -341,6 +365,71 @@
     </div>
   </div>
 
+  <!-- Ticket 작성 (모든 권한) -->
+  <div class="modal" id="ticket-modal" role="dialog" aria-modal="true" aria-labelledby="ticket-modal-title" hidden>
+    <div class="modal__backdrop" data-close></div>
+    <div class="modal__panel modal__panel--wide">
+      <button type="button" class="icon-btn modal__close" data-close aria-label="닫기">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12" /></svg>
+      </button>
+      <h2 class="modal__title" id="ticket-modal-title">Ticket 작성</h2>
+      <p class="modal__desc">요청하거나 알릴 내용을 적어 제출하면 Admin이 확인합니다.</p>
+
+      <form id="ticket-form" class="form" novalidate>
+        <div class="field">
+          <label class="field__label ticket-label" for="ticket-title">
+            <span>제목 <span class="req">*</span></span>
+            <span class="counter" id="ticket-title-count">0/100</span>
+          </label>
+          <input class="input" id="ticket-title" name="title" type="text" maxlength="100" autocomplete="off" required />
+          <p class="field__error" data-for="title"></p>
+        </div>
+        <div class="field">
+          <label class="field__label" for="ticket-priority">중요도 <span class="req">*</span></label>
+          <div class="select-wrap">
+            <select class="input select" id="ticket-priority" name="priority" required>
+              <option value="매우 높음">매우 높음</option>
+              <option value="높음">높음</option>
+              <option value="중간" selected>중간</option>
+              <option value="낮음">낮음</option>
+              <option value="매우 낮음">매우 낮음</option>
+            </select>
+            <svg class="select-wrap__chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+          </div>
+          <p class="field__error" data-for="priority"></p>
+        </div>
+        <div class="field">
+          <label class="field__label ticket-label" for="ticket-content">
+            <span>내용 <span class="req">*</span></span>
+            <span class="counter" id="ticket-content-count">0/1000</span>
+          </label>
+          <textarea class="input textarea ticket-content" id="ticket-content" name="content" rows="8" maxlength="1000" required></textarea>
+          <p class="field__error" data-for="content"></p>
+        </div>
+        <p class="form-error" id="ticket-error" role="alert" hidden></p>
+        <div class="btn-row">
+          <button type="button" class="btn btn--outline" data-close>취소</button>
+          <button type="submit" class="btn btn--primary" id="ticket-submit">제출</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Admin · Ticket: 티켓 내용 보기 / 작성자 정보 보기 (app.js 가 내용을 채운다) -->
+  <div class="modal" id="ticket-info-modal" role="dialog" aria-modal="true" aria-labelledby="ticket-info-title" hidden>
+    <div class="modal__backdrop" data-close></div>
+    <div class="modal__panel modal__panel--wide">
+      <button type="button" class="icon-btn modal__close" data-close aria-label="닫기">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12" /></svg>
+      </button>
+      <h2 class="modal__title" id="ticket-info-title"></h2>
+      <div id="ticket-info-body"></div>
+      <div class="ticket-info__actions">
+        <button type="button" class="btn btn--primary btn--sm" data-close>닫기</button>
+      </div>
+    </div>
+  </div>
+
   <!-- 안내 창 (실험안 후보를 확정할 수 없는 이유 등) -->
   <div class="modal" id="alert-modal" role="alertdialog" aria-modal="true" aria-labelledby="alert-title" hidden>
     <div class="modal__backdrop" data-close></div>
@@ -413,7 +502,7 @@
     </div>
   </div>
 
-  <script>window.__BUILD = window.__BUILD || {}; window.__BUILD.index = "2026-11-30.11";</script>
+  <script>window.__BUILD = window.__BUILD || {}; window.__BUILD.index = "2026-12-01.1";</script>
   <?!= include('ImageScript'); ?>
   <?!= include('AppScript'); ?>
 </body>

@@ -5,7 +5,7 @@
  *   (html 파일들은 저장소의 build_gas.py 가 index.html, style.css, image.js, app.js 에서 만든다. 직접 고치지 않는다)
  *
  * 저장하는 곳
- *   스프레드시트 database  시트 = 테이블: users, versions, designs, experiments, comparisons, comparison_images, votes, opinions, byk_subs
+ *   스프레드시트 database  시트 = 테이블: users, versions, designs, experiments, comparisons, comparison_images, votes, opinions, byk_subs, tickets
  *   Drive 폴더 file        실험 설계안 파일 (html, pptx, pdf, word)
  *   Drive 폴더 image       비교 이미지 (png, jpg, jpeg)
  *
@@ -22,7 +22,7 @@ const APP_NAME = 'Image Prompt Manager';
 const APP_URL = 'https://script.google.com/a/macros/webtoon.com/s/AKfycbyJc5ZgXd7Jk5FWyN-SM906j4S5nTmPe5Ev6bbNwc78QeNRk8Cf06eXIZKpbLXGiy8F/exec';
 // 배포 버전. 코드를 고칠 때마다 올린다. build_gas.py 가 이 값을 html 파일 네 개에도 찍어 넣고,
 // 화면(로그인 화면 아래, 사이드바 아래)은 다섯 파일의 버전이 모두 같은지 보여준다 (붙여 넣지 않은 파일을 찾는 용도).
-const SERVER_VERSION = '2026-11-30.11';
+const SERVER_VERSION = '2026-12-01.1';
 
 const ROLES = ['Editor', 'Viewer']; // 권한 신청에서 고를 수 있는 권한
 const EDIT_ROLES = ['Editor', 'Admin']; // 내용을 고칠 수 있는 권한. Admin 은 여기에 더해 최종 선택·최종 확정, 계정 권한 지정, BYK 항목 관리, 휴지통 비우기를 한다
@@ -54,6 +54,12 @@ const TABLES = {
   opinions: ['id', 'comparison_id', 'user_id', 'name', 'text', 'at'],
   byk_subs: ['id', 'name', 'sort_order', 'deleted_at', 'deleted_by'], // BYK 하위 항목. versions.sub 에는 이 name 이 들어간다 (이름을 바꾸면 함께 바꾼다)
 };
+// Ticket (누구나 제출, Admin 이 확인). 프롬프트 저장(sync)과 무관하므로 TABLES 에 넣지 않는다:
+// readAll_ / writeAll_ 이 이 시트를 읽거나 다시 쓰지 않고, 티켓은 한 줄 추가·한 칸 수정으로만 바뀐다.
+const TICKET_COLUMNS = ['id', 'user_id', 'name', 'title', 'priority', 'content', 'created_at', 'checked_at', 'checked_by', 'done_at', 'done_by'];
+const TICKET_PRIORITIES = ['매우 높음', '높음', '중간', '낮음', '매우 낮음'];
+const TICKET_TITLE_MAX = 100;
+const TICKET_CONTENT_MAX = 1000;
 // users 시트의 열. 이미 있는 머리글 이름(ID, permission)도 같은 열로 본다.
 const USER_COLUMNS = ['name', 'id', 'password_hash', 'salt', 'role', 'activate', 'requested_at'];
 const USER_ALIASES = { permission: 'role' };
@@ -76,9 +82,10 @@ function setup() {
   Object.keys(TABLES).forEach(function (name) { readTable_(name); });
   userColumns_(usersSheet_());
   subsTable_();
+  readTable_('tickets');
   secret_();
   const names = [DriveApp.getFolderById(FILE_FOLDER_ID).getName(), DriveApp.getFolderById(IMAGE_FOLDER_ID).getName()];
-  console.log('준비 완료. 시트: users, ' + Object.keys(TABLES).join(', ') + ' / 폴더: ' + names.join(', '));
+  console.log('준비 완료. 시트: users, ' + Object.keys(TABLES).join(', ') + ', tickets / 폴더: ' + names.join(', '));
 }
 
 /** 화면에서 google.script.run.api(action, payload, token) 로 부르는 함수 */
@@ -117,6 +124,9 @@ function api(action, payload, token) {
       case 'editSub': return admin ? editSub_(payload, user) : denied;
       case 'listUsers': return admin ? listUsers_() : denied;
       case 'setPermission': return admin ? setPermission_(payload, user) : denied;
+      case 'createTicket': return createTicket_(payload, user); // 모든 권한
+      case 'listTickets': return admin ? listTickets_() : denied;
+      case 'setTicket': return admin ? setTicket_(payload, user) : denied;
       default: return { ok: false, message: '알 수 없는 요청입니다.' };
     }
   } catch (err) {
@@ -374,7 +384,7 @@ function cell_(v) {
 function readTable_(name) {
   const ss = book_();
   const sheet = ss.getSheetByName(name) || ss.insertSheet(name);
-  const want = TABLES[name];
+  const want = name === 'tickets' ? TICKET_COLUMNS : TABLES[name];
   const lastRow = sheet.getLastRow();
   const lastCol = sheet.getLastColumn();
   let header = lastRow ? sheet.getRange(1, 1, 1, lastCol).getValues()[0].map(function (h) { return String(h).trim(); }) : [];
@@ -1316,6 +1326,89 @@ function setPermission_(p, user) {
     }
     SpreadsheetApp.flush();
     return usersOut_(sheet, col);
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// ---------- Ticket ----------
+// 로그인한 사람은 누구나(Viewer 포함) 제출한다. Admin 만 목록을 보고 '확인', '처리 완료'를 표시한다.
+// 확인하지 않은 티켓(checked_at 이 빈 것)이 있으면 Admin 의 사이드바에 레드닷이 뜬다.
+
+/** payload: { title, priority, content } → { ok } 또는 { ok: false, field, message } */
+function createTicket_(p, user) {
+  const title = str_(p.title).trim();
+  const content = str_(p.content).trim();
+  const priority = str_(p.priority);
+  if (!title || title.length > TICKET_TITLE_MAX) return { ok: false, field: 'title', message: '제목은 1~' + TICKET_TITLE_MAX + '자로 입력해 주세요.' };
+  if (TICKET_PRIORITIES.indexOf(priority) === -1) return { ok: false, field: 'priority', message: '중요도를 선택해 주세요.' };
+  if (!content || content.length > TICKET_CONTENT_MAX) return { ok: false, field: 'content', message: '내용은 1~' + TICKET_CONTENT_MAX + '자로 입력해 주세요.' };
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const table = readTable_('tickets');
+    const row = { id: newId_('tic'), user_id: user.id, name: user.name, title: title, priority: priority, content: content, created_at: now_(), checked_at: '', checked_by: '', done_at: '', done_by: '' };
+    // 한 줄만 추가한다 (이미 있는 줄은 건드리지 않는다)
+    const values = table.header.map(function (h) { return safe_(row[h]); });
+    const at = table.sheet.getLastRow() + 1;
+    if (table.sheet.getMaxRows() < at) table.sheet.insertRowsAfter(table.sheet.getMaxRows(), 1);
+    table.sheet.getRange(at, 1, 1, values.length).setNumberFormat('@').setValues([values]);
+    SpreadsheetApp.flush();
+    return { ok: true };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/** 티켓 목록 (최신순) + 작성자의 지금 이름·Permission */
+function ticketsOut_(table) {
+  const sheet = usersSheet_();
+  const people = {};
+  usersOut_(sheet, userColumns_(sheet)).users.forEach(function (u) { people[u.id] = u; });
+  const tickets = table.rows.map(function (t) {
+    const who = people[t.user_id];
+    return {
+      id: t.id,
+      title: t.title,
+      priority: t.priority,
+      content: t.content,
+      createdAt: t.created_at,
+      checked: !!t.checked_at,
+      checkedBy: t.checked_by,
+      done: !!t.done_at,
+      doneBy: t.done_by,
+      // 계정이 지워졌으면 제출할 때의 이름만 남는다 (Permission 은 빈칸)
+      author: { id: t.user_id, name: who ? who.name : t.name, permission: who ? who.permission : '', exists: !!who },
+    };
+  });
+  tickets.reverse();
+  return { ok: true, tickets: tickets };
+}
+
+function listTickets_() {
+  return ticketsOut_(readTable_('tickets'));
+}
+
+/** payload: { id, field: "checked" | "done", on } → 최신 목록. 표시한 칸 두 개(시각, 누가)만 바꾼다 */
+function setTicket_(p, user) {
+  const field = p.field === 'checked' || p.field === 'done' ? p.field : '';
+  if (!field || !validId_(p.id)) throw fail_('잘못된 요청입니다.');
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const table = readTable_('tickets');
+    const sheet = table.sheet;
+    const idCol = table.header.indexOf('id');
+    const last = sheet.getLastRow();
+    const ids = last > 1 ? sheet.getRange(2, idCol + 1, last - 1, 1).getValues() : [];
+    let at = -1;
+    for (let i = 0; i < ids.length; i++) if (cell_(ids[i][0]) === p.id) at = i + 2;
+    if (at === -1) throw fail_('티켓을 찾을 수 없습니다. 화면을 새로고침해 주세요.');
+    sheet.getRange(at, table.header.indexOf(field + '_at') + 1).setValue(p.on ? safe_(now_()) : '');
+    sheet.getRange(at, table.header.indexOf(field + '_by') + 1).setValue(p.on ? safe_(user.name) : '');
+    SpreadsheetApp.flush();
+    return ticketsOut_(readTable_('tickets'));
   } finally {
     lock.releaseLock();
   }

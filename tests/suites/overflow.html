@@ -19,6 +19,7 @@
   P.querySelector('[data-action="go-stage"][data-status="design"]').click(); await wait(30); check("design view");
   P.querySelector('[data-action="select-version"]').value = "0"; P.querySelector('[data-action="select-version"]').dispatchEvent(new Event("change", {bubbles:true})); await wait(30); check("final view");
   document.querySelector('[data-nav="admin"]').click(); await wait(60); check("admin");
+  document.querySelector('[data-subnav="admin-tickets"]').click(); await wait(60); check("admin tickets");
   document.querySelector('[data-nav="byk"]').click(); await wait(60); check("byk");
 } catch (err) { out.push("ERR " + err.stack); }
   const pre = document.createElement("pre"); pre.id = "RESULT"; pre.textContent = out.join("\n"); document.body.appendChild(pre);

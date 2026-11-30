@@ -1,0 +1,107 @@
+<script>
+// 서버 흉내: Ticket 작성(모든 권한), Admin · Ticket 목록, 확인 / 처리 완료, 레드닷, 다른 시트를 건드리지 않는지
+(async () => { const out = []; try {
+  const log = (k, v) => out.push(k + ": " + JSON.stringify(v));
+  const wait = (ms) => new Promise(r => setTimeout(r, ms));
+  window.addEventListener("error", (e) => out.push("JS ERROR " + e.message + " @" + e.lineno));
+  localStorage.clear();
+  const $ = (s) => document.querySelector(s);
+  const $$ = (s) => [...document.querySelectorAll(s)];
+  const type = (s, val) => { const el = $(s); if (!el) throw new Error("missing " + s); el.value = val; el.dispatchEvent(new Event("input", { bubbles: true })); };
+  const rows = (n) => { const d = window.__sheets[n].data; const h = d[0]; return d.slice(1).filter(r => r.some(v => v !== "")).map(r => Object.fromEntries(h.map((k, i) => [k, r[i] === undefined ? "" : r[i]]))); };
+  const toastText = () => ($(".toast") || {}).textContent;
+  const shown = (s) => { const el = $(s); return !!el && !el.hidden && el.offsetParent !== null; };
+  const closeModals = () => $$(".modal:not([hidden]) .modal__close").forEach((b) => b.click());
+  const errors = () => $$("#ticket-form .field__error").map((p) => p.textContent).filter(Boolean);
+
+  // 계정 3개
+  const mk = (name, id, role) => { api("signup", { name, id, password: "Passw0rd!", role: role === "Admin" ? "Editor" : role }); const u = window.__sheets.users.data; const r = u.findIndex(x => x[1] === id); u[r][4] = true; u[r][3] = role; };
+  mk("관리자", "ad@webtoon.com", "Admin"); mk("에디터", "ed@webtoon.com", "Editor"); mk("뷰어", "vi@webtoon.com", "Viewer");
+  const tok = (id) => api("login", { id, password: "Passw0rd!" }).token;
+  const AD = tok("ad@webtoon.com"), ED = tok("ed@webtoon.com"), VI = tok("vi@webtoon.com");
+  const login = async (id) => { $("#login-id").value = id; $("#login-pw").value = "Passw0rd!"; $("#login-submit").click(); await wait(400); };
+  const logout = async () => { $("#logout").click(); await wait(100); };
+  const sheetNames = () => Object.keys(window.__sheets).sort().join(",");
+
+  // ----- Viewer 가 화면에서 작성 -----
+  await login("vi@webtoon.com");
+  log("viewer sees", { ticketMenu: shown("#open-ticket"), adminMenu: shown('[data-nav="admin"]'), adminSub: shown(".nav-sub") });
+  $("#open-ticket").click();
+  log("modal open", { open: !$("#ticket-modal").hidden, priority: $("#ticket-priority").value, options: $$("#ticket-priority option").map(o => o.value), counts: [$("#ticket-title-count").textContent, $("#ticket-content-count").textContent], titleMax: $("#ticket-title").maxLength, contentMax: $("#ticket-content").maxLength });
+  $("#ticket-submit").click(); await wait(50);
+  log("empty submit", { errors: errors(), saved: window.__sheets.tickets ? rows("tickets").length : 0 });
+  type("#ticket-title", "뷰어가 쓴 티켓"); type("#ticket-content", "첫 줄\n둘째 줄 <b>태그</b>"); $("#ticket-priority").value = "매우 높음";
+  log("counters", [$("#ticket-title-count").textContent, $("#ticket-content-count").textContent]);
+  // 닫았다 열어도 적던 내용이 남는다
+  closeModals(); $("#open-ticket").click();
+  log("draft kept after closing", $("#ticket-title").value);
+  $("#ticket-submit").click(); await wait(300);
+  log("submitted", { modalClosed: $("#ticket-modal").hidden, toast: toastText(), formCleared: $("#ticket-title").value === "" && $("#ticket-content").value === "" && $("#ticket-priority").value === "중간" });
+  log("sheet row", rows("tickets").map(r => [r.user_id, r.name, r.title, r.priority, r.content, !!r.created_at, r.checked_at, r.done_at]));
+  await logout();
+
+  // ----- 서버 검사 -----
+  log("viewer listTickets", api("listTickets", {}, VI).message);
+  log("editor setTicket", api("setTicket", { id: rows("tickets")[0].id, field: "checked", on: true }, ED).message);
+  log("no token", api("createTicket", { title: "x", priority: "중간", content: "y" }, "bad").auth);
+  log("title 101", api("createTicket", { title: "가".repeat(101), priority: "중간", content: "y" }, ED).field);
+  log("title 100 ok", api("createTicket", { title: "가".repeat(100), priority: "낮음", content: "에디터 내용" }, ED).ok);
+  log("content 1001", api("createTicket", { title: "t", priority: "중간", content: "나".repeat(1001) }, ED).field);
+  log("content 1000 ok", api("createTicket", { title: "=1+1 수식처럼 보이는 제목", priority: "매우 낮음", content: "다".repeat(1000) }, ED).ok);
+  log("bad priority", api("createTicket", { title: "t", priority: "긴급", content: "c" }, ED).field);
+  log("blank title", api("createTicket", { title: "   ", priority: "중간", content: "c" }, ED).field);
+  log("sheet rows", rows("tickets").map(r => [r.name, r.title.slice(0, 12), r.priority, r.content.length]));
+  log("bad field", api("setTicket", { id: rows("tickets")[0].id, field: "title", on: true }, AD).message);
+  log("unknown id", api("setTicket", { id: "tic_nothere0001", field: "checked", on: true }, AD).message);
+
+  // ----- Admin 화면 -----
+  await login("ad@webtoon.com");
+  log("admin sees", { adminMenu: shown('[data-nav="admin"]'), sub: $$(".nav-subitem").map(a => a.textContent.trim()), dots: { admin: !$("#admin-dot").hidden, users: !$("#admin-users-dot").hidden, tickets: !$("#admin-tickets-dot").hidden } });
+  $('[data-nav="admin"]').click(); await wait(200);
+  log("admin → users", { page: $$("[data-page]").filter(p => !p.hidden).map(p => p.dataset.page), active: $$(".nav-subitem.is-active").map(a => a.textContent.trim()), crumb: $("#breadcrumb").textContent.replace(/\s+/g, " ").trim(), parentOpen: $('[data-nav="admin"]').classList.contains("is-open"), parentActive: $('[data-nav="admin"]').classList.contains("is-active") });
+  $('[data-subnav="admin-tickets"]').click(); await wait(200);
+  log("admin → ticket", { page: $$("[data-page]").filter(p => !p.hidden).map(p => p.dataset.page), active: $$(".nav-subitem.is-active").map(a => a.textContent.trim()), crumb: $("#breadcrumb").textContent.replace(/\s+/g, " ").trim() });
+  const table = () => $$("#ticket-list tbody tr").map(tr => [...tr.children].map((td, i) => i < 3 ? td.textContent.trim().slice(0, 14) : td.querySelector("input").checked));
+  log("columns", $$("#ticket-list thead th").map(th => th.textContent));
+  log("list (newest first)", table());
+  log("new marks", $$("#ticket-list tbody tr").map(tr => tr.classList.contains("is-new")));
+
+  // 제목 → 내용, 작성자 → 이름·이메일·Permission
+  $$("#ticket-list [data-ticket-title]")[2].click();
+  log("content modal", { open: !$("#ticket-info-modal").hidden, title: $("#ticket-info-title").textContent, meta: $(".ticket-info__meta").textContent.replace(/\d{4}-\d{2}-\d{2} \d{2}:\d{2}/, "DATE").replace(/\s+/g, " ").trim(), content: $(".ticket-info__content").textContent, tagsEscaped: !$(".ticket-info__content b") });
+  closeModals();
+  $$("#ticket-list [data-ticket-author]")[2].click();
+  log("author modal", { title: $("#ticket-info-title").textContent, info: $$(".ticket-info__list dd").map(d => d.textContent) });
+  closeModals();
+  $$("#ticket-list [data-ticket-author]")[0].click();
+  log("author modal (editor)", $$(".ticket-info__list dd").map(d => d.textContent));
+  closeModals();
+
+  // 확인 / 처리 완료
+  const tick = async (row, field) => { const el = $$("#ticket-list tbody tr")[row].querySelector(`[data-ticket-check="${field}"]`); el.checked = !el.checked; el.dispatchEvent(new Event("change", { bubbles: true })); await wait(250); };
+  await tick(0, "checked"); await tick(1, "checked");
+  log("two checked", { list: table().map(r => r.slice(3)), dot: !$("#admin-tickets-dot").hidden, sheet: rows("tickets").map(r => [!!r.checked_at, r.checked_by, !!r.done_at]) });
+  await tick(2, "checked");
+  log("all checked: dots", { tickets: !$("#admin-tickets-dot").hidden, admin: !$("#admin-dot").hidden });
+  await tick(2, "done");
+  log("done", { list: table().map(r => r.slice(3)), sheet: rows("tickets").map(r => [!!r.done_at, r.done_by]), rowClass: $$("#ticket-list tbody tr")[2].className });
+  await tick(2, "checked"); await tick(2, "done");
+  log("unchecked again", { list: table().map(r => r.slice(3)), sheet: rows("tickets").map(r => [r.checked_at === "", r.checked_by, r.done_at === ""]), dots: { tickets: !$("#admin-tickets-dot").hidden, admin: !$("#admin-dot").hidden } });
+
+  // 계정이 없어진 작성자, 권한이 빈칸인 작성자
+  const u = window.__sheets.users.data; u[u.findIndex(x => x[1] === "vi@webtoon.com")][4] = "";
+  log("author without permission", api("listTickets", {}, AD).tickets.map(t => [t.author.name, t.author.permission, t.author.exists]));
+  // Admin 도 작성할 수 있고, 제출하면 목록이 바로 바뀐다
+  $("#open-ticket").click(); type("#ticket-title", "관리자 티켓"); type("#ticket-content", "내용"); $("#ticket-submit").click(); await wait(400);
+  log("admin submitted", { first: table()[0].slice(0, 3), count: table().length, dot: !$("#admin-tickets-dot").hidden });
+
+  // 티켓은 다른 시트를 건드리지 않는다
+  log("sheets", sheetNames());
+  log("other sheets empty", ["versions", "designs", "experiments", "comparisons"].map(n => window.__sheets[n] ? rows(n).length : "none"));
+  log("tickets header", window.__sheets.tickets.data[0]);
+  await logout();
+  log("after logout", { form: $("#ticket-title").value, loginShown: shown("#login-view") });
+} catch (err) { out.push("ERR " + err.stack); }
+  const pre = document.createElement("pre"); pre.id = "RESULT"; pre.textContent = out.join("\n"); document.body.appendChild(pre);
+})();
+</script>

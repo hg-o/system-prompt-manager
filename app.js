@@ -235,7 +235,10 @@
     document.body.classList.add("is-app");
     route();
     loadSubs();
-    if (isAdmin()) loadUsers();
+    if (isAdmin()) {
+      loadUsers();
+      loadTickets();
+    }
   }
 
   $("#logout").addEventListener("click", () => window.ImagePage.guardLeave(logout));
@@ -245,6 +248,8 @@
     currentUser = null;
     token = null;
     users = null;
+    tickets = null;
+    resetTicketForm();
     try {
       localStorage.removeItem(SESSION_KEY);
     } catch (err) {
@@ -352,24 +357,35 @@
     const open = rest[0] === "v" && rest[1] ? { version: rest[1], stage: rest[2] || "" } : null;
     areaBase = area && (!area.subs || sub) ? `#/${area.key}${sub ? `/${encodeURIComponent(sub)}` : ""}` : "";
     const admin = key === "admin" && isAdmin(); // Admin 화면 (Admin 이 아니면 Home)
+    const adminTickets = admin && parts[1] === "tickets"; // 하위 메뉴: Users(기본) | Ticket
     const navKey = area ? area.key : admin ? "admin" : "home";
-    const page = area ? "prompt" : admin ? "admin" : "home";
+    const subNav = admin ? (adminTickets ? "admin-tickets" : "admin-users") : "";
+    const page = area ? "prompt" : adminTickets ? "admin-tickets" : admin ? "admin" : "home";
     document.body.classList.remove("nav-open"); // 좁은 화면: 메뉴를 고르면 서랍을 닫는다
 
     document.querySelectorAll("[data-page]").forEach((p) => (p.hidden = p.dataset.page !== page));
-    document.querySelectorAll("[data-nav]").forEach((el) => {
-      const active = el.dataset.nav === navKey;
+    // Admin 은 하위 메뉴(Users, Ticket)가 선택 표시를 받고, Admin 줄은 펼쳐진 표시(is-open)만 받는다
+    const mark = (el, active) => {
       el.classList.toggle("is-active", active);
       if (active) el.setAttribute("aria-current", "page");
       else el.removeAttribute("aria-current");
+    };
+    document.querySelectorAll("[data-nav]").forEach((el) => {
+      mark(el, el.dataset.nav === navKey && navKey !== "admin");
+      el.classList.toggle("is-open", el.dataset.nav === "admin" && admin);
     });
+    document.querySelectorAll("[data-subnav]").forEach((el) => mark(el, el.dataset.subnav === subNav));
 
     const crumbs = [APP_NAME, area ? area.label : admin ? "Admin" : "Home"];
     if (sub) crumbs.push(sub);
+    if (admin) crumbs.push(adminTickets ? "Ticket" : "Users");
     $("#breadcrumb").innerHTML = crumbs
       .map((c, i) => `<span class="${i === crumbs.length - 1 ? "breadcrumb__current" : "breadcrumb__root"}">${esc(c)}</span>`)
       .join(SEP_ICON);
-    if (admin) loadUsers();
+    if (admin) {
+      loadUsers();
+      loadTickets();
+    }
 
     if (area) {
       $("#page-title").textContent = area.label;
@@ -573,8 +589,17 @@
 
   function setUsers(list) {
     users = list;
-    $("#admin-dot").hidden = !list.some((u) => !u.permission);
+    showAdminDots();
     drawUsers();
+  }
+
+  // 레드닷: Users = 권한을 주지 않은 계정, Ticket = 확인하지 않은 티켓. 둘 중 하나라도 있으면 Admin 줄에도 붙는다
+  function showAdminDots() {
+    const pendingUsers = !!users && users.some((u) => !u.permission);
+    const newTickets = !!tickets && tickets.some((t) => !t.checked);
+    $("#admin-users-dot").hidden = !pendingUsers;
+    $("#admin-tickets-dot").hidden = !newTickets;
+    $("#admin-dot").hidden = !pendingUsers && !newTickets;
   }
 
   function loadUsers() {
@@ -651,8 +676,212 @@
         drawUsers();
       });
   });
-  // 새 신청이 들어왔는지 가끔 확인한다 (레드닷)
-  if (LIVE) setInterval(() => !document.hidden && loadUsers(), 60000);
+  // 새 신청·새 티켓이 들어왔는지 가끔 확인한다 (레드닷)
+  if (LIVE)
+    setInterval(() => {
+      if (document.hidden) return;
+      loadUsers();
+      loadTickets();
+    }, 60000);
+
+  // ---------- Ticket ----------
+  // 작성: 사이드바의 Ticket 을 누르면 작성 창이 열린다. 로그인한 사람은 누구나(Viewer 포함) 제출할 수 있다.
+  // 목록: Admin · Ticket 화면 (Admin 만). 제목을 누르면 내용, 작성자를 누르면 작성자 정보가 열리고,
+  //       '확인'과 '처리 완료'를 체크했다 풀었다 할 수 있다. 확인하지 않은 티켓이 있으면 메뉴에 레드닷이 붙는다.
+  const PRIORITIES = ["매우 높음", "높음", "중간", "낮음", "매우 낮음"];
+  const TICKET_TITLE_MAX = 100;
+  const TICKET_CONTENT_MAX = 1000;
+  const ticketModal = $("#ticket-modal");
+  const ticketForm = $("#ticket-form");
+  const ticketInfoModal = $("#ticket-info-modal");
+  let tickets = null; // [{ id, title, priority, content, createdAt, checked, checkedBy, done, doneBy, author: { id, name, permission, exists } }]
+  let demoTickets = null;
+
+  const ticketCounts = () => {
+    $("#ticket-title-count").textContent = `${ticketForm.elements.title.value.length}/${TICKET_TITLE_MAX}`;
+    $("#ticket-content-count").textContent = `${ticketForm.elements.content.value.length}/${TICKET_CONTENT_MAX}`;
+  };
+  const ticketFieldError = (name, msg) => {
+    ticketForm.querySelector(`[data-for="${name}"]`).textContent = msg || "";
+    ticketForm.elements[name].classList.toggle("is-invalid", !!msg);
+  };
+  function clearTicketErrors() {
+    ["title", "priority", "content"].forEach((name) => ticketFieldError(name, ""));
+    showFormError($("#ticket-error"), "");
+  }
+  function resetTicketForm() {
+    ticketForm.reset();
+    clearTicketErrors();
+    ticketCounts();
+  }
+
+  // 닫아도 적던 내용은 남겨 둔다 (제출하거나 로그아웃하면 지운다)
+  $("#open-ticket").addEventListener("click", () => {
+    if (!currentUser) return;
+    document.body.classList.remove("nav-open");
+    openModal(ticketModal);
+  });
+  ticketForm.addEventListener("input", (e) => {
+    ticketCounts();
+    if (e.target.name) ticketFieldError(e.target.name, "");
+  });
+
+  // 시연용 티켓 (정적 사이트). 작성자는 시연용 계정 목록의 사람들이다
+  function demoTicketList() {
+    if (!demoTickets)
+      demoTickets = [
+        { id: "tic_sample3", userId: "jun.park@webtoon.com", name: "[샘플] 박준", title: "[샘플] 투표 화면에서 이미지가 늦게 뜹니다", priority: "높음", content: "[샘플] 의견수렴중 화면을 열면 이미지가 한참 뒤에 나옵니다.\n확인 부탁드립니다.", createdAt: "2026-11-30 14:20", checked: false, checkedBy: "", done: false, doneBy: "" },
+        { id: "tic_sample2", userId: "minji.kim@webtoon.com", name: "[샘플] 김민지", title: "[샘플] BYK 항목 추가 요청", priority: "중간", content: "[샘플] BYK에 새 항목 하나를 추가해 주세요.", createdAt: "2026-11-28 10:05", checked: true, checkedBy: "[샘플] 관리자", done: false, doneBy: "" },
+        { id: "tic_sample1", userId: "left@webtoon.com", name: "[샘플] 퇴사자", title: "[샘플] 권한 변경 요청", priority: "매우 낮음", content: "[샘플] Viewer에서 Editor로 바꿔 주세요.", createdAt: "2026-11-20 09:00", checked: true, checkedBy: "[샘플] 관리자", done: true, doneBy: "[샘플] 관리자" },
+      ];
+    const people = demoUsers || [];
+    return demoTickets.map((t) => {
+      const who = people.find((u) => u.id === t.userId);
+      return { ...t, author: { id: t.userId, name: who ? who.name : t.name, permission: who ? who.permission : "", exists: !!who } };
+    });
+  }
+
+  ticketForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!currentUser) return;
+    clearTicketErrors();
+    const v = { title: ticketForm.elements.title.value.trim(), priority: ticketForm.elements.priority.value, content: ticketForm.elements.content.value.trim() };
+    const errors = {};
+    if (!v.title) errors.title = "제목을 입력해 주세요.";
+    else if (v.title.length > TICKET_TITLE_MAX) errors.title = `제목은 ${TICKET_TITLE_MAX}자 이내로 입력해 주세요.`;
+    if (!PRIORITIES.includes(v.priority)) errors.priority = "중요도를 선택해 주세요.";
+    if (!v.content) errors.content = "내용을 입력해 주세요.";
+    else if (v.content.length > TICKET_CONTENT_MAX) errors.content = `내용은 ${TICKET_CONTENT_MAX}자 이내로 입력해 주세요.`;
+    Object.keys(errors).forEach((name) => ticketFieldError(name, errors[name]));
+    const firstBad = ["title", "priority", "content"].find((name) => errors[name]);
+    if (firstBad) return ticketForm.elements[firstBad].focus();
+
+    const btn = $("#ticket-submit");
+    setLoading(btn, true);
+    try {
+      let data = { ok: true };
+      if (LIVE) data = await window.Backend.call("createTicket", v);
+      else {
+        demoTicketList();
+        demoTickets.unshift({ id: "tic_" + Date.now().toString(36), userId: currentUser.id, name: currentUser.name, ...v, createdAt: new Date().toISOString().slice(0, 16).replace("T", " "), checked: false, checkedBy: "", done: false, doneBy: "" });
+      }
+      if (!data.ok) {
+        if (data.auth) return closeModal(ticketModal);
+        if (data.field) ticketFieldError(data.field, data.message);
+        else showFormError($("#ticket-error"), data.message || "제출하지 못했습니다.");
+        return;
+      }
+      resetTicketForm();
+      closeModal(ticketModal);
+      window.ImagePage.toast("티켓을 제출했습니다.");
+      loadTickets(); // Admin 이면 목록과 레드닷을 바로 맞춘다
+    } catch (err) {
+      showFormError($("#ticket-error"), (err && err.message) || "서버에 연결하지 못했습니다.");
+    } finally {
+      setLoading(btn, false);
+    }
+  });
+
+  function setTickets(list) {
+    tickets = list;
+    showAdminDots();
+    drawTickets();
+  }
+
+  function loadTickets() {
+    if (!isAdmin()) return;
+    if (LIVE)
+      return window.Backend.call("listTickets")
+        .then((data) => data.ok && setTickets(data.tickets))
+        .catch(() => {});
+    setTickets(demoTicketList());
+  }
+
+  const prioChip = (p) => `<span class="prio prio--${PRIORITIES.indexOf(p) + 1}">${esc(p)}</span>`;
+
+  function drawTickets() {
+    const box = $("#ticket-list");
+    if (!tickets) return void (box.innerHTML = `<div class="empty-state empty-state--sm">불러오는 중입니다…</div>`);
+    if (!tickets.length) return void (box.innerHTML = `<div class="empty-state empty-state--sm">제출된 티켓이 없습니다.</div>`);
+    const check = (t, field, label) =>
+      `<input type="checkbox" class="ticket-check" data-ticket-check="${field}" data-id="${esc(t.id)}" ${t[field] ? "checked" : ""} aria-label="${esc(t.title)} ${label}" title="${t[field] && t[field + "By"] ? esc(t[field + "By"]) + " 님이 표시" : label}" />`;
+    const rows = tickets
+      .map(
+        (t) => `
+          <tr class="${t.checked ? "" : "is-new"}${t.done ? " is-done" : ""}">
+            <td class="ticket-table__author"><button type="button" class="design-link" data-ticket-author="${esc(t.id)}">${esc(t.author.name)}</button></td>
+            <td class="ticket-table__title">
+              <span class="ticket-title">
+                ${t.checked ? "" : `<span class="red-dot" role="img" aria-label="확인하지 않은 티켓"></span>`}
+                <button type="button" class="design-link" data-ticket-title="${esc(t.id)}">${esc(t.title)}</button>
+              </span>
+            </td>
+            <td>${prioChip(t.priority)}</td>
+            <td class="ticket-table__check">${check(t, "checked", "확인")}</td>
+            <td class="ticket-table__check">${check(t, "done", "처리 완료")}</td>
+          </tr>`
+      )
+      .join("");
+    box.innerHTML = `
+      <div class="table-scroll">
+        <table class="design-table ticket-table">
+          <thead><tr><th>작성자</th><th>제목</th><th>중요도</th><th class="ticket-table__check">확인</th><th class="ticket-table__check">처리 완료</th></tr></thead>
+          <tbody>${rows}</tbody>
+        </table>
+      </div>`;
+  }
+
+  function showTicketInfo(title, body) {
+    $("#ticket-info-title").textContent = title;
+    $("#ticket-info-body").innerHTML = body;
+    openModal(ticketInfoModal);
+  }
+
+  $("#ticket-list").addEventListener("click", (e) => {
+    if (!isAdmin() || !tickets) return;
+    const titleBtn = e.target.closest("[data-ticket-title]");
+    const authorBtn = e.target.closest("[data-ticket-author]");
+    const t = tickets.find((x) => x.id === (titleBtn ? titleBtn.dataset.ticketTitle : authorBtn ? authorBtn.dataset.ticketAuthor : ""));
+    if (!t) return;
+    if (titleBtn)
+      showTicketInfo(
+        t.title,
+        `<p class="ticket-info__meta">${prioChip(t.priority)}<span>${esc(t.author.name)}</span><span>${esc(t.createdAt)}</span></p>
+         <p class="ticket-info__content">${esc(t.content)}</p>`
+      );
+    else
+      showTicketInfo(
+        "작성자",
+        `<dl class="ticket-info__list">
+           <dt>이름</dt><dd>${esc(t.author.name)}</dd>
+           <dt>이메일</dt><dd>${esc(t.author.id)}</dd>
+           <dt>Permission</dt><dd>${t.author.permission ? esc(t.author.permission) : t.author.exists ? "(빈칸)" : "(계정 없음)"}</dd>
+         </dl>`
+      );
+  });
+
+  // 확인 / 처리 완료: Admin 이 체크했다 풀었다 할 수 있다
+  $("#ticket-list").addEventListener("change", (e) => {
+    const el = e.target;
+    if (!el.dataset.ticketCheck || !isAdmin()) return;
+    const id = el.dataset.id;
+    const field = el.dataset.ticketCheck;
+    const on = el.checked;
+    if (!LIVE) {
+      demoTickets = demoTickets.map((t) => (t.id === id ? { ...t, [field]: on, [field + "By"]: on ? currentUser.name : "" } : t));
+      return setTickets(demoTicketList());
+    }
+    el.disabled = true;
+    window.Backend.call("setTicket", { id, field, on })
+      .then((data) => {
+        if (!data.ok) throw new Error(data.message);
+        setTickets(data.tickets);
+      })
+      .catch((err) => {
+        window.ImagePage.toast((err && err.message) || "바꾸지 못했습니다.");
+        drawTickets();
+      });
+  });
 
   // 저장하지 않은 실험안이 있는데 다른 메뉴로 가려 하면, 주소를 되돌리고 경고 창을 띄운다.
   // 벗어나겠다고 하면 그때 이동한다.

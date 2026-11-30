@@ -1484,5 +1484,73 @@ body.is-app .bg-blob { display: none; }
   .exp__footer, .float-save { right: 16px; bottom: 16px; }
 }
 
-:root { --build: "2026-11-30.11"; }
+/* ===================== Ticket ===================== */
+/* 사이드바: Ticket 은 화면을 옮기지 않고 작성 창을 여는 버튼이다 (모양은 다른 메뉴와 같다) */
+.nav-item--button { width: 100%; border: 0; background: none; font: inherit; font-size: 15px; text-align: left; cursor: pointer; }
+/* Admin 의 하위 메뉴 (Users, Ticket) */
+.nav-item.is-open { color: #fff; font-weight: 600; }
+.nav-sub { display: flex; flex-direction: column; gap: 2px; margin: 2px 0 6px; }
+.nav-subitem {
+  display: flex;
+  align-items: center;
+  height: 34px;
+  padding: 0 18px 0 48px;
+  border-radius: 8px;
+  color: #9ca3af;
+  font-size: 14px;
+  text-decoration: none;
+  transition: background-color .15s, color .15s;
+}
+.nav-subitem:hover { color: #e5e7eb; background: rgba(255, 255, 255, .06); }
+.nav-subitem.is-active { background: var(--green); color: #fff; font-weight: 600; }
+
+/* 작성 창 */
+.ticket-label { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.ticket-content { min-height: 180px; max-height: 46vh; overflow-y: auto; }
+
+/* Admin · Ticket 목록 */
+.ticket-table td { vertical-align: middle; }
+.ticket-table__author { white-space: nowrap; }
+.ticket-table__title { width: 100%; max-width: 0; }
+.ticket-table__check { width: 76px; text-align: center; white-space: nowrap; }
+.ticket-table th.ticket-table__check { text-align: center; }
+.ticket-table tr.is-new td { background: #fff7f7; }
+.ticket-table tr.is-done td { color: var(--subtle); }
+.ticket-table tr.is-done .design-link { color: var(--muted); }
+.ticket-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.ticket-title .design-link { min-width: 0; }
+.ticket-check { width: 18px; height: 18px; margin: 0; accent-color: #059a50; cursor: pointer; vertical-align: middle; }
+.ticket-check:disabled { cursor: default; }
+.prio { display: inline-block; padding: 3px 9px; border-radius: 999px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+.prio--1 { background: #fee2e2; color: #b91c1c; }
+.prio--2 { background: #ffedd5; color: #c2410c; }
+.prio--3 { background: #fef9c3; color: #854d0e; }
+.prio--4 { background: #e8f0ff; color: #1d4ed8; }
+.prio--5 { background: #f1f2f4; color: var(--muted); }
+
+/* 티켓 내용 / 작성자 정보 창 */
+.ticket-info__meta { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin: 0 0 14px; font-size: 13px; color: var(--muted); }
+.ticket-info__content {
+  margin: 0;
+  padding: 14px 16px;
+  max-height: 50vh;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: #fafbfc;
+  font-size: 14.5px;
+  line-height: 1.7;
+  color: var(--ink);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ticket-info__list { display: grid; grid-template-columns: max-content 1fr; gap: 10px 16px; margin: 0; font-size: 14.5px; }
+.ticket-info__list dt { color: var(--muted); font-weight: 600; }
+.ticket-info__list dd { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
+.ticket-info__actions { display: flex; justify-content: flex-end; margin-top: 18px; }
+@media (max-width: 760px) {
+  .ticket-table { min-width: 560px; }
+}
+
+:root { --build: "2026-12-01.1"; }
 </style>

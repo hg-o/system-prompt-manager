@@ -1,0 +1,38 @@
+viewer sees: {"ticketMenu":true,"adminMenu":false,"adminSub":false}
+modal open: {"open":true,"priority":"중간","options":["매우 높음","높음","중간","낮음","매우 낮음"],"counts":["0/100","0/1000"],"titleMax":100,"contentMax":1000}
+empty submit: {"errors":["제목을 입력해 주세요.","내용을 입력해 주세요."],"saved":0}
+counters: ["8/100","18/1000"]
+draft kept after closing: "뷰어가 쓴 티켓"
+submitted: {"modalClosed":true,"toast":"티켓을 제출했습니다.","formCleared":true}
+sheet row: [["vi@webtoon.com","뷰어","뷰어가 쓴 티켓","매우 높음","첫 줄\n둘째 줄 <b>태그</b>",true,"",""]]
+viewer listTickets: "권한이 없습니다."
+editor setTicket: "권한이 없습니다."
+no token: true
+title 101: "title"
+title 100 ok: true
+content 1001: "content"
+content 1000 ok: true
+bad priority: "priority"
+blank title: "title"
+sheet rows: [["뷰어","뷰어가 쓴 티켓","매우 높음",18],["에디터","가가가가가가가가가가가가","낮음",6],["에디터","=1+1 수식처럼 보이","매우 낮음",1000]]
+bad field: "잘못된 요청입니다."
+unknown id: "티켓을 찾을 수 없습니다. 화면을 새로고침해 주세요."
+admin sees: {"adminMenu":true,"sub":["Users","Ticket"],"dots":{"admin":true,"users":false,"tickets":true}}
+admin → users: {"page":["admin"],"active":["Users"],"crumb":"Image Prompt ManagerAdminUsers","parentOpen":true,"parentActive":false}
+admin → ticket: {"page":["admin-tickets"],"active":["Ticket"],"crumb":"Image Prompt ManagerAdminTicket"}
+columns: ["작성자","제목","중요도","확인","처리 완료"]
+list (newest first): [["에디터","=1+1 수식처럼 보이는 ","매우 낮음",false,false],["에디터","가가가가가가가가가가가가가가","낮음",false,false],["뷰어","뷰어가 쓴 티켓","매우 높음",false,false]]
+new marks: [true,true,true]
+content modal: {"open":true,"title":"뷰어가 쓴 티켓","meta":"매우 높음뷰어DATE","content":"첫 줄\n둘째 줄 <b>태그</b>","tagsEscaped":true}
+author modal: {"title":"작성자","info":["뷰어","vi@webtoon.com","Viewer"]}
+author modal (editor): ["에디터","ed@webtoon.com","Editor"]
+two checked: {"list":[[true,false],[true,false],[false,false]],"dot":true,"sheet":[[false,"",false],[true,"관리자",false],[true,"관리자",false]]}
+all checked: dots: {"tickets":false,"admin":false}
+done: {"list":[[true,false],[true,false],[true,true]],"sheet":[[true,"관리자"],[false,""],[false,""]],"rowClass":" is-done"}
+unchecked again: {"list":[[true,false],[true,false],[false,false]],"sheet":[[true,"",true],[false,"관리자",true],[false,"관리자",true]],"dots":{"tickets":true,"admin":true}}
+author without permission: [["에디터","Editor",true],["에디터","Editor",true],["뷰어","",true]]
+admin submitted: {"first":["관리자","관리자 티켓","중간"],"count":4,"dot":true}
+sheets: "byk_subs,experiment_images,tickets,users,versions,votes"
+other sheets empty: [0,"none","none","none"]
+tickets header: ["id","user_id","name","title","priority","content","created_at","checked_at","checked_by","done_at","done_by"]
+after logout: {"form":"","loginShown":true}

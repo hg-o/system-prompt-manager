@@ -76,6 +76,7 @@ python build_gas.py
 | `build_gas.py` | 위 html 파일을 만드는 스크립트 |
 | `database.xlsx` | 데이터 구조 설명서(테이블·열·규칙) |
 | `PRD.md` | 요구사항, Design · Front-End · Back-End 전달 사항, 결정 사항 |
+| (메뉴) | 사이드바: Home, Feature, BYK, Gen Prompt, Ticket(누구나 작성), Admin(Admin만: Users, Ticket) |
 | `tests/` | 테스트(헤드리스 Edge). 코드를 고친 뒤 `powershell -File testsun-all.ps1`로 전과 똑같이 동작하는지 확인. 설명은 `tests/README.md` |
 
 화면은 빌드 과정이 없는 정적 파일입니다. `index.html`을 브라우저로 열거나 Vercel 같은 정적 호스팅에 올리면 시연용으로 동작합니다.
