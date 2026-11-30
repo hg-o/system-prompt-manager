@@ -170,8 +170,17 @@
       <button type="button" class="icon-btn modal__close" data-close aria-label="닫기">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12" /></svg>
       </button>
-      <img class="image-modal__img" id="image-modal-img" alt="" />
-      <p class="image-modal__name" id="image-modal-name"></p>
+      <!-- 좌우 화살표: 같은 비교 이미지 안의 직전·직후 이미지 (키보드 ← → 도 된다) -->
+      <div class="image-modal__stage">
+        <button type="button" class="image-modal__nav image-modal__nav--prev" id="image-modal-prev" aria-label="직전 이미지" title="직전 이미지 (←)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 6-6 6 6 6" /></svg>
+        </button>
+        <img class="image-modal__img" id="image-modal-img" alt="" />
+        <button type="button" class="image-modal__nav image-modal__nav--next" id="image-modal-next" aria-label="직후 이미지" title="직후 이미지 (→)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
+        </button>
+      </div>
+      <p class="image-modal__name"><span id="image-modal-name"></span><span class="image-modal__count" id="image-modal-count"></span></p>
     </div>
   </div>
 

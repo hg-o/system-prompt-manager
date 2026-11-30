@@ -1485,3 +1485,33 @@ body.is-app .bg-blob { display: none; }
   .exp__footer { flex-wrap: wrap; }
   .design-form__actions, .prompt-modal__actions { flex-wrap: wrap; }
 }
+
+/* 이미지 크게 보기: 좌우 화살표로 같은 비교 이미지 안의 직전·직후 이미지 */
+.image-modal__stage { display: flex; align-items: center; justify-content: center; gap: 12px; min-height: 200px; }
+.image-modal__stage .image-modal__img { min-width: 0; flex: 0 1 auto; }
+.image-modal__nav {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: #fff;
+  color: var(--ink);
+  cursor: pointer;
+  box-shadow: 0 4px 12px -6px rgba(17, 24, 39, .4);
+}
+.image-modal__nav svg { width: 22px; height: 22px; }
+.image-modal__nav:hover:not(:disabled) { border-color: var(--green); color: #059a50; }
+.image-modal__nav:focus-visible { outline: 3px solid rgba(0, 224, 116, .4); outline-offset: 2px; }
+.image-modal__nav:disabled { opacity: .3; cursor: default; box-shadow: none; }
+.image-modal__name { display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap; }
+.image-modal__count { padding: 1px 8px; border-radius: 999px; background: #f1f2f4; color: var(--muted); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.image-modal__count:empty { display: none; }
+@media (max-width: 760px) {
+  .image-modal__stage { gap: 6px; }
+  .image-modal__nav { width: 36px; height: 36px; }
+  .modal__panel--image { padding-left: 10px; padding-right: 10px; }
+}

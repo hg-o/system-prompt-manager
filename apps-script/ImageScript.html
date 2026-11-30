@@ -1,5 +1,5 @@
 <script>
-window.__BUILD = window.__BUILD || {}; window.__BUILD.image = "2026-11-30.3";
+window.__BUILD = window.__BUILD || {}; window.__BUILD.image = "2026-11-30.4";
 // Feature / BYK / Gen Prompt 화면: 영역별 프롬프트 버전과 실험 관리 (프로토타입)
 // 세 영역은 같은 화면을 쓰고 데이터만 따로 가진다. 사이드바와 Home 의 버튼으로 오간다 (코드에서는 영역을 tab 이라 부른다).
 // BYK 는 하위 항목(BYK_SUBS)으로 나뉘고, 항목마다 같은 화면을 쓰며 데이터를 따로 가진다 (tab 값: "byk/항목"). 항목 드롭다운과 항목 관리는 app.js 가 그린다.
@@ -1161,6 +1161,59 @@ window.__BUILD = window.__BUILD || {}; window.__BUILD.image = "2026-11-30.3";
     pendingConfirm = null;
     ui.closeModal(confirmModal);
     if (run) run();
+  });
+
+  // ---------- 이미지 크게 보기 ----------
+  // 이미지를 누르면 크게 보고, 좌우 화살표(버튼 또는 키보드 ← →)로 같은 비교 이미지 안의 앞·뒤 실험안 이미지로 넘어간다
+  const imageModal = document.getElementById("image-modal");
+  const imageEl = document.getElementById("image-modal-img");
+  const imagePrev = document.getElementById("image-modal-prev");
+  const imageNext = document.getElementById("image-modal-next");
+  let viewing = null; // { cmpId, letter }
+
+  // 그 비교 이미지에서 이미지가 올라가 있는 실험안 글자들 (실험안 순서대로)
+  const imageLetters = (v, c) => v.experiments.map((e) => e.letter).filter((l) => c.images[l]);
+
+  function showImage(cmpId, letter) {
+    const v = currentVersion();
+    const c = v && findCmp(cmpId);
+    const img = c && c.images[letter];
+    if (!img) return false;
+    viewing = { cmpId, letter };
+    const letters = imageLetters(v, c);
+    const pos = letters.indexOf(letter);
+    imageEl.src = imgSrc(img.url);
+    if (driveAttr(img.url)) imageEl.dataset.drive = img.url;
+    else imageEl.removeAttribute("data-drive");
+    resolveFiles();
+    imageEl.alt = img.name;
+    const exp = v.experiments.find((e) => e.letter === letter);
+    document.getElementById("image-modal-name").textContent = `비교 이미지 ${v.comparisons.indexOf(c) + 1} · V${v.no}-${letter}${exp && exp.title ? ` · ${exp.title}` : ""}`;
+    document.getElementById("image-modal-count").textContent = letters.length > 1 ? `${pos + 1} / ${letters.length}` : "";
+    // 이미지가 하나뿐이면 화살표를 숨기고, 맨 앞·맨 뒤에서는 그쪽 화살표를 끈다
+    imagePrev.hidden = imageNext.hidden = letters.length < 2;
+    imagePrev.disabled = pos <= 0;
+    imageNext.disabled = pos >= letters.length - 1;
+    return true;
+  }
+
+  // step: -1(직전 이미지) | 1(직후 이미지)
+  function stepImage(step) {
+    if (!viewing || imageModal.hidden) return;
+    const v = currentVersion();
+    const c = v && findCmp(viewing.cmpId);
+    if (!c) return;
+    const letters = imageLetters(v, c);
+    const next = letters[letters.indexOf(viewing.letter) + step];
+    if (next) showImage(viewing.cmpId, next);
+  }
+
+  imagePrev.addEventListener("click", () => stepImage(-1));
+  imageNext.addEventListener("click", () => stepImage(1));
+  document.addEventListener("keydown", (e) => {
+    if (imageModal.hidden || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
+    e.preventDefault();
+    stepImage(e.key === "ArrowLeft" ? -1 : 1);
   });
 
   // ---------- 링크 공유 ----------
@@ -2810,19 +2863,9 @@ window.__BUILD = window.__BUILD || {}; window.__BUILD.image = "2026-11-30.3";
           render();
           break;
         }
-        case "view-img": {
-          const c = findCmp(el.dataset.cmp);
-          const img = c && c.images[letter];
-          if (!img) return;
-          document.getElementById("image-modal-img").src = imgSrc(img.url);
-          if (driveAttr(img.url)) document.getElementById("image-modal-img").dataset.drive = img.url;
-          else document.getElementById("image-modal-img").removeAttribute("data-drive");
-          resolveFiles();
-          document.getElementById("image-modal-img").alt = img.name;
-          document.getElementById("image-modal-name").textContent = `비교 이미지 ${v.comparisons.indexOf(c) + 1} · V${v.no}-${letter}`;
-          ui.openModal(document.getElementById("image-modal"));
+        case "view-img":
+          if (showImage(el.dataset.cmp, letter)) ui.openModal(imageModal);
           break;
-        }
 
         // ----- 의견수렴중: 투표, 의견, 최종 선택 -----
         // 투표: 비교 이미지 안의 실험안 이미지마다 누르면 투표, 다시 누르면 취소 (여러 이미지에 투표 가능)

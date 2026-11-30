@@ -1161,6 +1161,59 @@
     if (run) run();
   });
 
+  // ---------- 이미지 크게 보기 ----------
+  // 이미지를 누르면 크게 보고, 좌우 화살표(버튼 또는 키보드 ← →)로 같은 비교 이미지 안의 앞·뒤 실험안 이미지로 넘어간다
+  const imageModal = document.getElementById("image-modal");
+  const imageEl = document.getElementById("image-modal-img");
+  const imagePrev = document.getElementById("image-modal-prev");
+  const imageNext = document.getElementById("image-modal-next");
+  let viewing = null; // { cmpId, letter }
+
+  // 그 비교 이미지에서 이미지가 올라가 있는 실험안 글자들 (실험안 순서대로)
+  const imageLetters = (v, c) => v.experiments.map((e) => e.letter).filter((l) => c.images[l]);
+
+  function showImage(cmpId, letter) {
+    const v = currentVersion();
+    const c = v && findCmp(cmpId);
+    const img = c && c.images[letter];
+    if (!img) return false;
+    viewing = { cmpId, letter };
+    const letters = imageLetters(v, c);
+    const pos = letters.indexOf(letter);
+    imageEl.src = imgSrc(img.url);
+    if (driveAttr(img.url)) imageEl.dataset.drive = img.url;
+    else imageEl.removeAttribute("data-drive");
+    resolveFiles();
+    imageEl.alt = img.name;
+    const exp = v.experiments.find((e) => e.letter === letter);
+    document.getElementById("image-modal-name").textContent = `비교 이미지 ${v.comparisons.indexOf(c) + 1} · V${v.no}-${letter}${exp && exp.title ? ` · ${exp.title}` : ""}`;
+    document.getElementById("image-modal-count").textContent = letters.length > 1 ? `${pos + 1} / ${letters.length}` : "";
+    // 이미지가 하나뿐이면 화살표를 숨기고, 맨 앞·맨 뒤에서는 그쪽 화살표를 끈다
+    imagePrev.hidden = imageNext.hidden = letters.length < 2;
+    imagePrev.disabled = pos <= 0;
+    imageNext.disabled = pos >= letters.length - 1;
+    return true;
+  }
+
+  // step: -1(직전 이미지) | 1(직후 이미지)
+  function stepImage(step) {
+    if (!viewing || imageModal.hidden) return;
+    const v = currentVersion();
+    const c = v && findCmp(viewing.cmpId);
+    if (!c) return;
+    const letters = imageLetters(v, c);
+    const next = letters[letters.indexOf(viewing.letter) + step];
+    if (next) showImage(viewing.cmpId, next);
+  }
+
+  imagePrev.addEventListener("click", () => stepImage(-1));
+  imageNext.addEventListener("click", () => stepImage(1));
+  document.addEventListener("keydown", (e) => {
+    if (imageModal.hidden || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
+    e.preventDefault();
+    stepImage(e.key === "ArrowLeft" ? -1 : 1);
+  });
+
   // ---------- 링크 공유 ----------
   // 글을 클립보드에 복사한다 → 됐는지(Promise<boolean>). 브라우저가 막으면 예전 방식으로 한 번 더 해 본다
   function copyText(text) {
@@ -2808,19 +2861,9 @@
           render();
           break;
         }
-        case "view-img": {
-          const c = findCmp(el.dataset.cmp);
-          const img = c && c.images[letter];
-          if (!img) return;
-          document.getElementById("image-modal-img").src = imgSrc(img.url);
-          if (driveAttr(img.url)) document.getElementById("image-modal-img").dataset.drive = img.url;
-          else document.getElementById("image-modal-img").removeAttribute("data-drive");
-          resolveFiles();
-          document.getElementById("image-modal-img").alt = img.name;
-          document.getElementById("image-modal-name").textContent = `비교 이미지 ${v.comparisons.indexOf(c) + 1} · V${v.no}-${letter}`;
-          ui.openModal(document.getElementById("image-modal"));
+        case "view-img":
+          if (showImage(el.dataset.cmp, letter)) ui.openModal(imageModal);
           break;
-        }
 
         // ----- 의견수렴중: 투표, 의견, 최종 선택 -----
         // 투표: 비교 이미지 안의 실험안 이미지마다 누르면 투표, 다시 누르면 취소 (여러 이미지에 투표 가능)
