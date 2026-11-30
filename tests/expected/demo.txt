@@ -1,0 +1,40 @@
+admin nav hidden for editor: true
+version options: ["＋ 새 버전 추가","V2 : [샘플] Feature 출력 형식 개선 설계 (현재)","V1 : [샘플] Feature 기본 프롬프트 설계"]
+pinned (testing): "[샘플] Feature 출력 형식 개선 설계"
+editor: pick button / hint: [false,"최종 선택은 Admin만 할 수 있습니다."]
+trash button: true
+final gallery: ["비교 이미지 1 2표 / [샘플] 캐릭터 가 (정면, 웃는 표정)","비교 이미지 2 1표 / [샘플] 캐릭터 나 (전신, 야외 배경)"]
+gallery image modal: [true,"비교 이미지 1 · V1-A · [샘플] Feature V1-A 실험"]
+after copy: {"opts":["＋ 새 버전 추가","V3 (현재)","V2 : [샘플] Feature 출력 형식 개선 설계","V1 : [샘플] Feature 기본 프롬프트 설계"],"stage":"1실험 설계","designs":0}
+copied exp: ["V3-A:[샘플] Feature V1 최종본"]
+copied cmp count / pinned: [0,false]
+alert modal: {"open":true,"title":"아직 '의견수렴중'으로 넘어갈 수 없습니다.","list":["비교 이미지가 없습니다. '+ 비교 이미지 추가'로 비교 이미지를 하나 이상 만들어 주세요."],"box":true}
+design leave warning: {"open":true,"msg":"저장되지 않은 실험 설계안이 있습니다. "}
+still on form: true
+design saved: 1
+pinned after design: "새 설계"
+options with title: "V3 : 새 설계 (현재)"
+exp delete scope mentions trash: "삭제한 실험안은 휴지통으로 가며, 휴지통에서 복원할 수 있습니다."
+exps after delete: ["V3-A:B안"]
+trash list: ["실험안|V3-A · [샘플] Feature V1 최종본|ok","비교 이미지|V3 · 비교 이미지 1 · 캐릭터 X|ok"]
+empty btn hidden for editor: true
+trash after restore: []
+exps restored: ["V3-A:B안","V3-B:[샘플] Feature V1 최종본"]
+cmp restored: ["캐릭터 X"]
+after version delete: ["＋ 새 버전 추가","V2 : [샘플] Feature 출력 형식 개선 설계 (현재)","V1 : [샘플] Feature 기본 프롬프트 설계"]
+trash (version): ["버전|V3 버전 전체|ok"]
+after version restore: ["＋ 새 버전 추가","V3 : 새 설계 (현재)","V2 : [샘플] Feature 출력 형식 개선 설계","V1 : [샘플] Feature 기본 프롬프트 설계"]
+admin nav / dot: [false,false]
+admin table: ["admin나|admin@webtoon.com|Admin|self","[샘플] 김민지|minji.kim@webtoon.com|Editor","[샘플] 박준|jun.park@webtoon.com|Viewer","[샘플] 이소라|sora.lee@webtoon.com||●|신청: Editor"]
+after grant: dot hidden: [true,0]
+admin: pick button: true
+done view: {"final":true,"confirmBtn":true,"gallery":2,"pinned":true}
+empty btn for admin: [false,true]
+manage btn: false
+dup error: "같은 이름의 항목이 이미 있습니다 (휴지통 포함)."
+subs: "INPUT_SAFETY_CHECK,CHARACTER_EXTRACTION,COVER_V2,SNAPSHOT_ENHANCE,COVER_IMAGE_GEN,SNAPSHOT_IMAGE_GEN,SNAPSHOT_CONTINUITY,IMAGE_VALIDATOR,IMAGE_SAFETY_CHECK,NEW_ITEM"
+trashed subs: ["RETRIEVAL_QUERY"]
+dropdown: "항목을 선택하세요,INPUT_SAFETY_CHECK,CHARACTER_EXTRACTION,COVER_V2,SNAPSHOT_ENHANCE,COVER_IMAGE_GEN,SNAPSHOT_IMAGE_GEN,SNAPSHOT_CONTINUITY,IMAGE_VALIDATOR,IMAGE_SAFETY_CHECK,NEW_ITEM"
+renamed area keeps data: {"hash":"#/byk/COVER_V2/v/ver_ID/testing","versions":3,"crumb":"Image Prompt ManagerBYKCOVER_V2"}
+new area empty: "버전이 없습니다. ＋ 새 버전 추가 휴지통"
+viewer: trash/pick/hint: [false,false,false]

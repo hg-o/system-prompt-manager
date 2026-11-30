@@ -1,0 +1,26 @@
+<script>
+// 좁은 화면에서 가로로 넘치는 요소 찾기
+(async () => { const out = []; try {
+  const wait = (ms) => new Promise(r => setTimeout(r, ms));
+  localStorage.clear();
+  const $ = (s) => document.querySelector(s);
+  const P = document.getElementById("image-page");
+  $("#login-id").value = "admin@webtoon.com"; $("#login-submit").click(); await wait(800);
+  const check = (name) => {
+    const w = window.__w || window.innerWidth;
+    const wide = [...document.querySelectorAll(".app__body *")].filter(n => n.offsetParent !== null && n.getBoundingClientRect().right > w + 1 && !n.closest(".table-scroll, .design, .trash__items"))
+      .map(n => n.className || n.tagName).slice(0, 6);
+    out.push(name + ": width " + w + " wide " + JSON.stringify(wide));
+  };
+  if (window.__w) { document.querySelector(".app").style.width = window.__w + "px"; document.querySelector(".app").style.overflow = "visible"; }
+  check("home");
+  document.querySelector('[data-nav="feature"]').click(); await wait(60); check("feature testing");
+  P.querySelector('[data-action="go-stage"][data-status="draft"]').click(); await wait(30); check("draft view");
+  P.querySelector('[data-action="go-stage"][data-status="design"]').click(); await wait(30); check("design view");
+  P.querySelector('[data-action="select-version"]').value = "0"; P.querySelector('[data-action="select-version"]').dispatchEvent(new Event("change", {bubbles:true})); await wait(30); check("final view");
+  document.querySelector('[data-nav="admin"]').click(); await wait(60); check("admin");
+  document.querySelector('[data-nav="byk"]').click(); await wait(60); check("byk");
+} catch (err) { out.push("ERR " + err.stack); }
+  const pre = document.createElement("pre"); pre.id = "RESULT"; pre.textContent = out.join("\n"); document.body.appendChild(pre);
+})();
+</script>

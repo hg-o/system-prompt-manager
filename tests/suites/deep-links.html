@@ -1,0 +1,74 @@
+<script>
+// 공유 링크: 주소로 특정 버전·단계 열기, 주소창 반영, '링크 공유' 버튼 (시연용과 서버 흉내 둘 다)
+(async () => { const out = []; try {
+  const log = (k, v) => out.push(k + ": " + JSON.stringify(v));
+  const wait = (ms) => new Promise(r => setTimeout(r, ms));
+  window.addEventListener("error", (e) => out.push("JS ERROR " + e.message + " @" + e.lineno));
+  localStorage.clear();
+  const live = !!window.google;
+  const $ = (s) => document.querySelector(s);
+  const P = document.getElementById("image-page");
+  const q = (s) => P.querySelector(s);
+  let copied = null;
+  navigator.clipboard.writeText = (t) => { copied = t; return Promise.resolve(); };
+  const hashNow = () => live ? "#" + window.__hist[window.__hist.length - 1] : location.hash;
+  const state = () => ({ ver: q('[data-action="select-version"]').selectedOptions[0].textContent.split(" ")[0], stage: q(".status-step.is-active").textContent.trim().slice(1), share: !!q('[data-action="share-link"]') });
+  const toastText = () => (document.querySelector(".toast") || {}).textContent;
+  if (live) {
+    api("signup", { name: "뷰어", id: "vi@webtoon.com", password: "Passw0rd!", role: "Viewer" }); window.__sheets.users.data[1][4] = true;
+    api("signup", { name: "관리자", id: "ad@webtoon.com", password: "Passw0rd!", role: "Editor" }); window.__sheets.users.data[2][4] = true; window.__sheets.users.data[2][3] = "Admin";
+    const T = api("login", { id: "ad@webtoon.com", password: "Passw0rd!" }).token;
+    const up = () => api("upload", { kind: "image", name: "a.png", mime: "image/png", data: btoa("x") }, T).url;
+    const sync = (changes) => api("sync", { tab: "byk/COVER_ENHANCE", changes }, T);
+    const exp = (id) => ({ id, saved: "saved", title: "A", purpose: "", format: "", example: "", prompt: "" });
+    for (const n of [1, 2]) {
+      sync({ versions: [{ id: "ver_000" + n, isNew: true, status: "draft" }], experiments: [{ versionId: "ver_000" + n, isNew: true, exp: exp("exp_000" + n) }],
+        comparisons: [{ versionId: "ver_000" + n, isNew: true, id: "cmp_000" + n, character: "c", prompt: "", images: { ["exp_000" + n]: { name: "a.png", url: up() } }, prompts: {} }] });
+    }
+    log("v1 to testing", sync({ versions: [{ id: "ver_0001", status: "testing" }] }).versions.map(v => v.status));
+  }
+  const login = async (id) => { $("#login-id").value = id; $("#login-pw").value = "Passw0rd!"; $("#login-submit").click(); await wait(live ? 400 : 800); };
+
+  if (!live) {
+    await login("viewer@webtoon.com");
+    document.querySelector('[data-nav="feature"]').click(); await wait(60);
+    log("default", [state(), location.hash.replace(/ver_\w+/, "ver_X")]);
+    const v2 = location.hash.split("/")[3];
+    q('[data-action="share-link"]').click(); await wait(20);
+    log("share (viewer)", [copied.replace(/^.*run\.html/, "…").replace(/ver_\w+/, "ver_X"), toastText()]);
+    q('[data-action="go-stage"][data-status="draft"]').click(); await wait(20);
+    log("past stage", [state(), location.hash.endsWith("/draft")]);
+    q('[data-action="select-version"]').value = "0"; q('[data-action="select-version"]').dispatchEvent(new Event("change", {bubbles:true})); await wait(30);
+    const v1 = location.hash.split("/")[3];
+    log("v1", [state(), v1 !== v2, location.hash.endsWith("/final")]);
+    // 주소로 들어오기 (같은 탭에서 주소를 바꿈)
+    location.hash = "#/feature/v/" + v2 + "/testing"; await wait(60);
+    log("deep link → v2 testing", state());
+    location.hash = "#/feature/v/" + v1 + "/testing"; await wait(60);
+    log("deep link → v1 testing (지나온 단계)", state());
+    location.hash = "#/feature/v/ver_none/testing"; await wait(60);
+    log("unknown version", [state(), toastText()]);
+    location.hash = "#/byk/COVER_ENHANCE"; await wait(60);
+    const b = location.hash;
+    log("byk hash", b.replace(/ver_\w+/, "ver_X"));
+    // 로그아웃 뒤 링크로 들어와 로그인
+    $("#logout").click(); await wait(30);
+    location.hash = "#/feature/v/" + v1 + "/testing"; await wait(30);
+    await login("ed@webtoon.com");
+    log("login then land", state());
+  } else {
+    // 링크로 처음 들어온 상태를 흉내: 주소의 # 뒷부분은 서버 흉내(__startHash)가 알려준다
+    await wait(30);
+    await login("vi@webtoon.com");
+    log("landed (byk sub, v1 testing)", [state(), $("#sub-select").value, $("#breadcrumb").textContent.replace(/\s+/g, " ").trim()]);
+    q('[data-action="share-link"]').click(); await wait(20);
+    log("share url", copied);
+    document.querySelector('[data-action="toggle-vote"]').click(); await wait(100);
+    log("viewer can vote on landing", q(".cmp-slot__count").textContent);
+    q('[data-action="select-version"]').value = "1"; q('[data-action="select-version"]').dispatchEvent(new Event("change", {bubbles:true})); await wait(30);
+    log("switch to v2", [state(), hashNow()]);
+  }
+} catch (err) { out.push("ERR " + err.stack); }
+  const pre = document.createElement("pre"); pre.id = "RESULT"; pre.textContent = out.join("\n"); document.body.appendChild(pre);
+})();
+</script>

@@ -1,0 +1,7 @@
+home: width 1366 wide []
+feature testing: width 1366 wide []
+draft view: width 1366 wide []
+design view: width 1366 wide []
+final view: width 1366 wide []
+admin: width 1366 wide []
+byk: width 1366 wide []

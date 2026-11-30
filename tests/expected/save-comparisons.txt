@@ -1,0 +1,7 @@
+no cmp: button: false
+button: {"there":true,"pos":"fixed","inView":true}
+150ms after save: {"sheet":[["캐릭터 가","프롬프트 가"]],"syncCalls":1,"toast":"저장되었습니다.","stillTyped":"캐릭터 가"}
+save with nothing changed: {"syncCalls":0,"toast":"저장되었습니다."}
+during upload: "이미지를 올리는 중입니다. 다 올라가면 저장합니다."
+after upload: {"toast":"저장되었습니다.","files":1,"shown":true}
+testing stage: button: false

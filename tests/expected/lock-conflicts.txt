@@ -1,0 +1,17 @@
+delete version blocked: "관리자 님이 V1 안에서 수정 중입니다. 수정이 끝난 뒤에 버전을 삭제할 수 있습니다. 확인"
+confirm blocked: "관리자 님이 V1 안에서 수정 중입니다. 수정이 끝난 뒤에 실험안 후보를 확정할 수 있습니다. 확인"
+server: delete version: [["관리자 님이 V1 안에서 수정 중이어서 버전을 삭제하지 못했습니다."],""]
+server: stage change: [["관리자 님이 V1 안에서 수정 중이어서 단계를 바꾸지 못했습니다."],"draft"]
+delete exp blocked: "관리자 님이 비교 이미지를 수정 중입니다. 실험안을 삭제하면 모든 비교 이미지에서 그 칸이 없어집니다. 수정"
+server: delete exp: [["관리자 님이 비교 이미지를 수정 중이어서 실험안을 삭제하지 못했습니다."],2]
+other window locks cmp: true
+same account: no block badge, field editable: [null,true]
+same account, another window takes over: true
+previous window cannot continue: true
+lock on focus: [2,"에디터"]
+field before poll readonly: false
+field after poll readonly: true
+no lock: delete dialog: [null,true]
+rename busy sub: "에디터 님이 INPUT_SAFETY_CHECK 안에서 수정 중이어서 바꿀 수 없습니다."
+delete busy sub: "에디터 님이 INPUT_SAFETY_CHECK 안에서 수정 중이어서 바꿀 수 없습니다."
+rename free sub: true

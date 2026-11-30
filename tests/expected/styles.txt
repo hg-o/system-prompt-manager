@@ -1,0 +1,31 @@
+viewport 1366x1256 dpr 1
+login: 323 elements, 697123591
+signup modal: 323 elements, 1715319369
+home (admin): 390 elements, -720153082
+testing (admin): 625 elements, 61586827
+picking final: 626 elements, 1457464596
+done (admin): 492 elements, 1601346276
+admin: 492 elements, 2035374002
+subs modal: 543 elements, -320430305
+home: 543 elements, -473598509
+done (editor): 543 elements, 1072169329
+testing (editor): 676 elements, 1635494778
+image viewer: 676 elements, -1201199036
+trash modal: 677 elements, -403881056
+delete modal: 681 elements, 1686986809
+confirm modal: 681 elements, 1600128702
+draft overview: 622 elements, 314338805
+image viewer (first of several): 623 elements, -177424738
+alert modal: 628 elements, -486887582
+draft overview (blocked): 628 elements, 1002378373
+prompt modal: 628 elements, 197120164
+experiment editor: 522 elements, 1922768716
+experiment editor (temp saved): 524 elements, -1498111799
+draft overview (temp experiment): 631 elements, 2138257653
+design list: 537 elements, 1130765924
+design menu: 545 elements, -1450421528
+design form: 534 elements, 700884946
+final version: 560 elements, 1560662976
+byk: 560 elements, -1849087912
+gen prompt: 683 elements, 779230865
+viewer: 550 elements, -1258338087

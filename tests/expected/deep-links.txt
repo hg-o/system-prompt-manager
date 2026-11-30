@@ -1,0 +1,9 @@
+default: [{"ver":"V2","stage":"의견수렴중","share":true},"#/feature/v/ver_X/testing"]
+share (viewer): ["…#/feature/v/ver_X/testing","V2 의견수렴중 화면의 링크를 복사했습니다."]
+past stage: [{"ver":"V2","stage":"실험안 작성","share":false},true]
+v1: [{"ver":"V1","stage":"최종","share":false},true,true]
+deep link → v2 testing: {"ver":"V2","stage":"의견수렴중","share":true}
+deep link → v1 testing (지나온 단계): {"ver":"V1","stage":"의견수렴중","share":true}
+unknown version: [{"ver":"V2","stage":"의견수렴중","share":true},"링크의 버전을 찾을 수 없어 최신 버전을 열었습니다."]
+byk hash: "#/byk/COVER_ENHANCE/v/ver_X/testing"
+login then land: {"ver":"V1","stage":"의견수렴중","share":true}

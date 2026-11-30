@@ -1,0 +1,97 @@
+<script>
+// 서버 흉내: 수정 중인 곳과 충돌하는 동작 막기 (버전 삭제, 단계 변경, 실험안 삭제, BYK 항목)
+(async () => { const out = []; try {
+  const log = (k, v) => out.push(k + ": " + JSON.stringify(v));
+  const wait = (ms) => new Promise(r => setTimeout(r, ms));
+  window.addEventListener("error", (e) => out.push("JS ERROR " + e.message + " @" + e.lineno));
+  localStorage.clear();
+  const $ = (s) => document.querySelector(s);
+  const P = document.getElementById("image-page");
+  const q = (s) => P.querySelector(s), qa = (s) => [...P.querySelectorAll(s)];
+  const ok = () => document.getElementById("confirm-ok").click();
+  const type = (s, val) => { const el = q(s); if (!el) throw new Error("missing " + s); el.value = val; el.dispatchEvent(new Event("input", {bubbles:true})); };
+  const del = () => { const di = document.getElementById("delete-input"); di.value = "Delete This Version"; di.dispatchEvent(new Event("input", { bubbles: true })); document.getElementById("delete-confirm").click(); };
+  const upload = (i, letter, name) => { const input = qa(".cmp")[i].querySelector(`[data-action="add-cmp-img"][data-exp="${letter}"]`); const dt = new DataTransfer(); dt.items.add(new File(["x"], name, { type: "image/png" })); input.files = dt.files; input.dispatchEvent(new Event("change", { bubbles: true })); };
+  const rows = (n) => { const d = window.__sheets[n].data; const h = d[0]; return d.slice(1).filter(r => r.some(v => v !== "")).map(r => Object.fromEntries(h.map((k, i) => [k, r[i] === undefined ? "" : r[i]]))); };
+  const toastText = () => (document.querySelector(".toast") || {}).textContent;
+  const closeModal = (id) => document.querySelector(`#${id} [data-close]`).click();
+  const opts = () => [...q('[data-action="select-version"]').options].map(o => o.textContent);
+  const blur = () => document.activeElement && document.activeElement.blur();
+
+  // 계정 3개
+  const mk = (name, id, role) => { api("signup", { name, id, password: "Passw0rd!", role: role === "Admin" ? "Editor" : role }); const u = window.__sheets.users.data; const r = u.findIndex(x => x[1] === id); u[r][4] = true; u[r][3] = role; };
+  mk("관리자", "ad@webtoon.com", "Admin"); mk("에디터", "ed@webtoon.com", "Editor"); mk("뷰어", "vi@webtoon.com", "Viewer");
+  const tok = (id) => api("login", { id, password: "Passw0rd!" }).token;
+  const AD = tok("ad@webtoon.com"), VI = tok("vi@webtoon.com");
+  const load = (t) => api("loadArea", { tab: "feature" }, t);
+
+  $("#login-id").value = "ed@webtoon.com"; $("#login-pw").value = "Passw0rd!"; $("#login-submit").click(); await wait(300);
+  document.querySelector('[data-nav="feature"]').click(); await wait(300);
+  q('[data-action="new-version"]').click();
+  q('[data-action="design-menu"]').click(); q('[data-action="design-write"]').click();
+  type('[data-dfield="title"]', "D1"); q('[data-action="design-form-save"]').click();
+  q('[data-action="go-stage"][data-status="draft"]').click();
+  for (const t of ["A", "B"]) { q('[data-action="add-exp"]').click(); type('[data-field="title"]', t); q('[data-action="save-exp"]').click(); q('[data-action="show-all-exp"]').click(); }
+  q('[data-action="add-cmp"]').click(); blur(); await wait(1700);
+  const myTok = JSON.parse(localStorage.getItem("spm_user")).token;
+  const alertText = () => { const m = document.getElementById("alert-modal"); const t = m.hidden ? null : m.textContent.replace(/\s+/g, " ").trim().slice(0, 60); if (!m.hidden) m.querySelector("[data-close]").click(); return t; };
+  const poll = async () => { window.ImagePage.poll(); await wait(120); };
+  const expA = rows("experiments").find(r => r.letter === "A").id, cmpId = rows("comparisons")[0].id, verId = rows("versions")[0].id;
+  const unlockAll = () => Object.keys(window.__props).filter(k => k.startsWith("lock:")).forEach(k => delete window.__props[k]);
+  unlockAll(); await poll();
+
+  // 1. 다른 사람이 실험안 A 를 수정 중: 버전 삭제·후보 확정 불가
+  api("lock", { tab: "feature", id: expA }, AD); await poll();
+  q('[data-action="delete-version"]').click(); log("delete version blocked", alertText());
+  q('[data-action="confirm-candidates"]').click(); log("confirm blocked", alertText());
+  let r = api("sync", { tab: "feature", sid: "x1", changes: { removed: { versions: [verId] } } }, myTok);
+  log("server: delete version", [r.rejected, rows("versions")[0].deleted_at]);
+  r = api("sync", { tab: "feature", sid: "x1", changes: { versions: [{ id: verId, status: "testing" }] } }, myTok);
+  log("server: stage change", [r.rejected, rows("versions")[0].status]);
+  unlockAll();
+
+  // 2. 다른 사람이 비교 이미지를 수정 중: 실험안 삭제 불가
+  api("lock", { tab: "feature", id: cmpId }, AD); await poll();
+  q('[data-exp-row="B"]').click(); await wait(100);
+  q('[data-action="delete-exp"]').click(); log("delete exp blocked", alertText());
+  q('[data-action="show-all-exp"]').click(); await wait(100);
+  const expB = rows("experiments").find(r => r.letter === "B").id;
+  r = api("sync", { tab: "feature", sid: "x1", changes: { removed: { experiments: [expB] } } }, myTok);
+  log("server: delete exp", [r.rejected, rows("experiments").filter(e => !e.deleted_at).length]);
+  unlockAll(); await poll();
+
+  // 3. 같은 계정의 다른 창
+  log("other window locks cmp", api("lock", { tab: "feature", id: cmpId, sid: "other-window" }, myTok).ok);
+  await poll();
+  log("same account: no block badge, field editable", [(q(".cmp .badge-lock") || {}).textContent, !q('.cmp [data-cfield="character"]').readOnly]);
+  log("same account, another window takes over", api("lock", { tab: "feature", id: cmpId, sid: "this-window" }, myTok).ok);
+  log("previous window cannot continue", api("lock", { tab: "feature", id: cmpId, sid: "other-window", renew: true }, myTok).lost);
+  unlockAll(); await poll();
+
+  // 4. 칸에 들어가는 순간 잠금
+  api("sync", { tab: "feature", changes: { comparisons: [{ versionId: verId, isNew: true, id: "cmp_other00001", character: "남이 만든 것", prompt: "" }] } }, AD); await poll();
+  const f2 = qa('.cmp [data-cfield="character"]')[1]; f2.focus(); f2.dispatchEvent(new FocusEvent("focusin", { bubbles: true })); await wait(100);
+  log("lock on focus", [qa(".cmp").length, JSON.parse(window.__props["lock:cmp_other00001"] || "{}").n]);
+  // 다른 사람이 먼저 잡은 칸에 들어가면
+  unlockAll(); blur(); await wait(50);
+  api("lock", { tab: "feature", id: cmpId }, AD);
+  // (화면은 아직 모름) 강제로 잠금 기록을 지우고 들어가 본다
+  const ta = q('.cmp [data-cfield="character"]');
+  log("field before poll readonly", ta.readOnly);
+  await poll(); log("field after poll readonly", q('.cmp [data-cfield="character"]').readOnly);
+  unlockAll(); await poll();
+
+  // 5. 수정 중이 아닐 때는 그대로 된다
+  q('[data-action="delete-version"]').click(); log("no lock: delete dialog", [alertText(), !document.getElementById("delete-modal").hidden]);
+
+  // 6. BYK 항목
+  const sub = api("listSubs", {}, AD).subs[0];
+  api("lock", { tab: "byk/" + sub.name, id: "exp_fake0001" }, myTok);
+  log("rename busy sub", api("editSub", { op: "rename", id: sub.id, name: "NEW_NAME" }, AD).message);
+  log("delete busy sub", api("editSub", { op: "delete", id: sub.id }, AD).message);
+  unlockAll();
+  log("rename free sub", api("editSub", { op: "rename", id: sub.id, name: "NEW_NAME" }, AD).ok);
+} catch (err) { out.push("ERR " + err.stack); }
+  const pre = document.createElement("pre"); pre.id = "RESULT"; pre.textContent = out.join("\n"); document.body.appendChild(pre);
+})();
+</script>

@@ -1,0 +1,26 @@
+0. after adding a comparison and leaving the field: locks: []
+2a. while in the field: lock: "에디터"
+2b. 0.25s after leaving the field: {"saved":"캐릭터 가","lock":null}
+2c. another person can enter right away: true
+2d. during upload: lock: "에디터"
+2e. after upload: {"files":1,"lock":null}
+2f. in the editor page: lock: "에디터"
+2g. saved but still on the page (still writing): lock kept: "에디터"
+2h. left the page: {"saved":"A 수정","lock":null}
+1a. editing: lock: "에디터"
+1b. after the close handler ran: null
+1c. another person can enter: true
+1d. server lifetime of a lock without heartbeat (s): 75
+1e. after it expired another person can enter: true
+3a. row shows: undefined
+3b. another person is still blocked: "에디터 님이 수정 중입니다."
+3c. same person enters from a new window: {"editor":true,"owner":true}
+3d. and can save: "A 다시 수정"
+3e. old window renew: true
+3f. old window save rejected: [["에디터(다른 창) 님이 수정 중이어서 반영하지 못했습니다."],"A 다시 수정"]
+3g. this window after takeover: {"editor":false,"toast":"다른 곳에서 수정이 시작되어 이 화면에서는 이어서 수정"}
+3h. renew after a pause, nobody else came: true
+3i. renew after a pause, someone else edited meanwhile: true
+3j. comparison held by my closed window: field editable: true
+3k. taken over on entering: true
+3l. held by another person: field read-only: true

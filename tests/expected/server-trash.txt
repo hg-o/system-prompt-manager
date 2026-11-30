@@ -1,0 +1,13 @@
+setup: [true,[],["V1:AB:2","V2:A:1"]]
+after delete A: ["A:B","[\"A\"]"]
+restored A: [["A:B","B:A"],{"B":{"name":"a1.png","url":"drive:F4"},"A":{"name":"b1.png","url":"drive:F5"}},{"A":"B 개별"}]
+trash: ["version:V1 버전 전체"]
+after empty: {"versions":["V1:ver_0002"],"files":["shared.png"],"rows":[1,1,1,1]}
+to testing: [[],"testing"]
+skip stage: [["단계를 그렇게 바꿀 수 없습니다. 화면을 새로고침해 주세요."],"testing"]
+done: [[],"done","A","A","최종"]
+final: ["final",true]
+back to testing: ["testing",null,null,1]
+back to draft: ["draft",0,0]
+poll same rev: ["ok","rev","locks"]
+poll old rev: ["ok","rev","locks","versions"]

@@ -1,0 +1,115 @@
+<script>
+// 시연용(정적) 모드: 권한, 대표 설계안, 사본, 최종안 이미지, 휴지통, 경고 창, 설계안 벗어나기 경고, Admin, BYK 항목 관리
+(async () => { const out = []; try {
+  const log = (k, v) => out.push(k + ": " + JSON.stringify(v));
+  const wait = (ms) => new Promise(r => setTimeout(r, ms));
+  window.addEventListener("error", (e) => out.push("JS ERROR " + e.message + " @" + e.lineno));
+  localStorage.clear();
+  const $ = (s) => document.querySelector(s);
+  const P = document.getElementById("image-page");
+  const q = (s) => P.querySelector(s), qa = (s) => [...P.querySelectorAll(s)];
+  const ok = () => document.getElementById("confirm-ok").click();
+  const type = (s, val) => { const el = q(s); if (!el) throw new Error("missing " + s); el.value = val; el.dispatchEvent(new Event("input", {bubbles:true})); };
+  const del = () => { const di = document.getElementById("delete-input"); di.value = "Delete This Version"; di.dispatchEvent(new Event("input", { bubbles: true })); document.getElementById("delete-confirm").click(); };
+  const login = async (id) => { $("#login-id").value = id; $("#login-submit").click(); await wait(800); };
+  const nav = async (k) => { document.querySelector(`[data-nav="${k}"]`).click(); await wait(60); };
+  const opts = () => [...q('[data-action="select-version"]').options].map(o => o.textContent);
+  const trash = () => [...document.querySelectorAll("#trash-list .trash__item")].map(li => li.querySelector(".trash__kind").textContent + "|" + li.querySelector("b").textContent + "|" + (li.querySelector("button").disabled ? "x" : "ok") + (li.querySelector(".trash__why") ? "|" + li.querySelector(".trash__why").textContent : ""));
+  const closeModal = (id) => document.querySelector(`#${id} [data-close]`).click();
+
+  // ----- Editor -----
+  await login("ed@webtoon.com"); await nav("feature");
+  log("admin nav hidden for editor", document.querySelector('[data-nav="admin"]').hidden);
+  log("version options", opts());
+  log("pinned (testing)", (q(".main-design__title") || {}).textContent);
+  log("editor: pick button / hint", [!!q('[data-action="pick-start"]'), (q(".admin-only") || {}).textContent]);
+  log("trash button", !!q('[data-action="open-trash"]'));
+  // V1 (final): gallery
+  q('[data-action="select-version"]').value = "0"; q('[data-action="select-version"]').dispatchEvent(new Event("change", {bubbles:true})); await wait(30);
+  log("final gallery", qa(".final-shot").map(li => li.querySelector("b").textContent + " " + li.querySelector(".final-shot__meta span").textContent + " / " + li.querySelector(".final-shot__character").textContent));
+  qa(".final-shot__view")[0].click(); log("gallery image modal", [!$("#image-modal").hidden, $("#image-modal-name").textContent]); closeModal("image-modal");
+  // copy
+  q('[data-action="copy-version"]').click(); await wait(30);
+  log("after copy", { opts: opts(), stage: q(".status-step.is-current").textContent.trim(), designs: qa("[data-design-row]").length });
+  q('[data-action="go-stage"][data-status="draft"]').click(); await wait(30);
+  log("copied exp", qa(".exp-row").map(r => r.querySelector(".exp__id").textContent + ":" + r.querySelector(".exp-row__title").textContent));
+  log("copied cmp count / pinned", [qa(".cmp").length, !!q(".main-design")]);
+  // blocked confirm → alert modal
+  q('[data-action="confirm-candidates"]').click();
+  log("alert modal", { open: !$("#alert-modal").hidden, title: $("#alert-title").textContent, list: [...document.querySelectorAll("#alert-list li")].map(li => li.textContent), box: !!q(".block-box") });
+  closeModal("alert-modal");
+  // design leave warning
+  q('[data-action="go-stage"][data-status="design"]').click(); await wait(30);
+  q('[data-action="design-menu"]').click(); q('[data-action="design-write"]').click();
+  type('[data-dfield="title"]', "새 설계");
+  q('[data-action="design-form-close"]').click();
+  log("design leave warning", { open: !$("#confirm-modal").hidden, msg: $("#confirm-message").textContent.slice(0, 22) });
+  closeModal("confirm-modal"); log("still on form", !!q('[data-dfield="title"]'));
+  q('[data-action="design-form-save"]').click(); await wait(20);
+  log("design saved", qa("[data-design-row]").length);
+  q('[data-action="go-stage"][data-status="draft"]').click(); await wait(30);
+  log("pinned after design", q(".main-design__title").textContent);
+  log("options with title", opts()[1]);
+  // trash: delete cmp/exp/design/version and restore
+  q('[data-action="add-cmp"]').click(); type('.cmp [data-cfield="character"]', "캐릭터 X");
+  q('[data-action="add-exp"]').click(); type('[data-field="title"]', "B안"); q('[data-action="save-exp"]').click(); q('[data-action="show-all-exp"]').click();
+  q('[data-action="delete-cmp"]').click(); ok();
+  q('[data-exp-row="A"]').click(); q('[data-action="delete-exp"]').click();
+  log("exp delete scope mentions trash", [...document.querySelectorAll("#delete-scope li")].pop().textContent); del();
+  log("exps after delete", qa(".exp-row").map(r => r.querySelector(".exp__id").textContent + ":" + r.querySelector(".exp-row__title").textContent));
+  q('[data-action="open-trash"]').click();
+  log("trash list", trash());
+  log("empty btn hidden for editor", $("#trash-empty").hidden);
+  document.querySelectorAll("#trash-list [data-restore]")[0].click(); // experiment (latest first)
+  document.querySelectorAll("#trash-list [data-restore]")[0].click(); // comparison
+  log("trash after restore", trash()); closeModal("trash-modal");
+  log("exps restored", qa(".exp-row").map(r => r.querySelector(".exp__id").textContent + ":" + r.querySelector(".exp-row__title").textContent));
+  log("cmp restored", qa(".cmp").map(c => c.querySelector('[data-cfield="character"]').value));
+  q('[data-action="delete-version"]').click(); del(); await wait(20);
+  log("after version delete", opts());
+  q('[data-action="open-trash"]').click(); log("trash (version)", trash());
+  document.querySelector("#trash-list [data-restore]").click(); closeModal("trash-modal");
+  log("after version restore", opts());
+  // testing stage: restore of exp impossible
+  $("#logout").click(); await wait(30);
+
+  // ----- Admin -----
+  await login("admin@webtoon.com");
+  log("admin nav / dot", [document.querySelector('[data-nav="admin"]').hidden, $("#admin-dot").hidden]);
+  await nav("admin");
+  log("admin table", [...document.querySelectorAll("#admin-list tbody tr")].map(tr => tr.children[0].textContent.trim() + "|" + tr.children[1].textContent + "|" + tr.querySelector("select").value + (tr.querySelector(".red-dot") ? "|●" : "") + (tr.querySelector("select").disabled ? "|self" : "") + (tr.querySelector(".perm__req") ? "|" + tr.querySelector(".perm__req").textContent : "")));
+  const sel = [...document.querySelectorAll("#admin-list select")].pop(); sel.value = "Viewer"; sel.dispatchEvent(new Event("change", {bubbles:true}));
+  log("after grant: dot hidden", [$("#admin-dot").hidden, document.querySelectorAll("#admin-list .red-dot").length]);
+  await nav("feature");
+  q('[data-action="select-version"]').value = "1"; q('[data-action="select-version"]').dispatchEvent(new Event("change", {bubbles:true})); await wait(30);
+  log("admin: pick button", !!q('[data-action="pick-start"]'));
+  q('[data-action="pick-start"]').click(); q('[data-exp-row="B"]').click(); q('[data-action="pick-confirm"]').click(); ok(); await wait(30);
+  log("done view", { final: !!q('[data-exp-card="Final"]'), confirmBtn: !!q('[data-action="confirm-final"]'), gallery: qa(".final-shot").length, pinned: !!q(".main-design") });
+  q('[data-action="open-trash"]').click(); log("empty btn for admin", [$("#trash-empty").hidden, $("#trash-empty").disabled]); closeModal("trash-modal");
+  // BYK subs
+  await nav("byk");
+  log("manage btn", $("#sub-manage").hidden);
+  $("#sub-manage").click();
+  $("#subs-new").value = "NEW_ITEM"; $("#subs-add").dispatchEvent(new Event("submit", {cancelable:true, bubbles:true})); await wait(20);
+  $("#subs-new").value = "COVER_ENHANCE"; $("#subs-add").dispatchEvent(new Event("submit", {cancelable:true, bubbles:true})); await wait(20);
+  log("dup error", $("#subs-error").textContent);
+  const rowOf = (name) => [...document.querySelectorAll("#subs-list .subs-row")].find(li => li.querySelector("input").value === name);
+  rowOf("COVER_ENHANCE").querySelector("input").value = "COVER_V2"; rowOf("COVER_V2").querySelector('[data-sub-op="rename"]').click(); await wait(20);
+  rowOf("RETRIEVAL_QUERY").querySelector('[data-sub-op="delete"]').click(); ok(); await wait(20);
+  log("subs", [...document.querySelectorAll("#subs-list input")].map(i => i.value).join(","));
+  log("trashed subs", [...document.querySelectorAll("#subs-trash .subs-row b")].map(b => b.textContent));
+  closeModal("subs-modal");
+  log("dropdown", [...$("#sub-select").options].map(o => o.textContent).join(","));
+  $("#sub-select").value = "COVER_V2"; $("#sub-select").dispatchEvent(new Event("change", {bubbles:true})); await wait(60);
+  log("renamed area keeps data", { hash: location.hash, versions: opts().length, crumb: $("#breadcrumb").textContent.replace(/\s+/g, " ").trim() });
+  $("#sub-select").value = "NEW_ITEM"; $("#sub-select").dispatchEvent(new Event("change", {bubbles:true})); await wait(60);
+  log("new area empty", P.textContent.replace(/\s+/g, " ").trim().slice(0, 30));
+  $("#logout").click(); await wait(30);
+
+  // ----- Viewer -----
+  await login("viewer@webtoon.com"); await nav("feature");
+  log("viewer: trash/pick/hint", [!!q('[data-action="open-trash"]'), !!q('[data-action="pick-start"]'), !!q(".admin-only")]);
+} catch (err) { out.push("ERR " + err.stack); }
+  const pre = document.createElement("pre"); pre.id = "RESULT"; pre.textContent = out.join("\n"); document.body.appendChild(pre);
+})();
+</script>

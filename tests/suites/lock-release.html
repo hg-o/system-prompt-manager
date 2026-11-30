@@ -1,0 +1,114 @@
+<script>
+// 서버 흉내: 잠금이 풀리는 때 (창 닫기, 저장 후 즉시, 같은 사람의 재진입)
+(async () => { const out = []; try {
+  const log = (k, v) => out.push(k + ": " + JSON.stringify(v));
+  const wait = (ms) => new Promise(r => setTimeout(r, ms));
+  window.addEventListener("error", (e) => out.push("JS ERROR " + e.message + " @" + e.lineno));
+  localStorage.clear();
+  const $ = (s) => document.querySelector(s);
+  const P = document.getElementById("image-page");
+  const q = (s) => P.querySelector(s), qa = (s) => [...P.querySelectorAll(s)];
+  const ok = () => document.getElementById("confirm-ok").click();
+  const type = (s, val) => { const el = q(s); if (!el) throw new Error("missing " + s); el.value = val; el.dispatchEvent(new Event("input", {bubbles:true})); };
+  const del = () => { const di = document.getElementById("delete-input"); di.value = "Delete This Version"; di.dispatchEvent(new Event("input", { bubbles: true })); document.getElementById("delete-confirm").click(); };
+  const upload = (i, letter, name) => { const input = qa(".cmp")[i].querySelector(`[data-action="add-cmp-img"][data-exp="${letter}"]`); const dt = new DataTransfer(); dt.items.add(new File(["x"], name, { type: "image/png" })); input.files = dt.files; input.dispatchEvent(new Event("change", { bubbles: true })); };
+  const rows = (n) => { const d = window.__sheets[n].data; const h = d[0]; return d.slice(1).filter(r => r.some(v => v !== "")).map(r => Object.fromEntries(h.map((k, i) => [k, r[i] === undefined ? "" : r[i]]))); };
+  const toastText = () => (document.querySelector(".toast") || {}).textContent;
+  const closeModal = (id) => document.querySelector(`#${id} [data-close]`).click();
+  const opts = () => [...q('[data-action="select-version"]').options].map(o => o.textContent);
+  const blur = () => document.activeElement && document.activeElement.blur();
+
+  // 계정 3개
+  const mk = (name, id, role) => { api("signup", { name, id, password: "Passw0rd!", role: role === "Admin" ? "Editor" : role }); const u = window.__sheets.users.data; const r = u.findIndex(x => x[1] === id); u[r][4] = true; u[r][3] = role; };
+  mk("관리자", "ad@webtoon.com", "Admin"); mk("에디터", "ed@webtoon.com", "Editor"); mk("뷰어", "vi@webtoon.com", "Viewer");
+  const tok = (id) => api("login", { id, password: "Passw0rd!" }).token;
+  const AD = tok("ad@webtoon.com"), VI = tok("vi@webtoon.com");
+  const load = (t) => api("loadArea", { tab: "feature" }, t);
+
+  $("#login-id").value = "ed@webtoon.com"; $("#login-pw").value = "Passw0rd!"; $("#login-submit").click(); await wait(300);
+  document.querySelector('[data-nav="feature"]').click(); await wait(300);
+  q('[data-action="new-version"]').click();
+  q('[data-action="design-menu"]').click(); q('[data-action="design-write"]').click();
+  type('[data-dfield="title"]', "D1"); q('[data-action="design-form-save"]').click();
+  q('[data-action="go-stage"][data-status="draft"]').click();
+  for (const t of ["A", "B"]) { q('[data-action="add-exp"]').click(); type('[data-field="title"]', t); q('[data-action="save-exp"]').click(); q('[data-action="show-all-exp"]').click(); }
+  q('[data-action="add-cmp"]').click(); await wait(100); blur(); await wait(400);
+  const myTok = JSON.parse(localStorage.getItem("spm_user")).token;
+  const mySid = sessionStorage.getItem("ipm.sid");
+  const locks = () => Object.keys(window.__props).filter(k => k.startsWith("lock:") && JSON.parse(window.__props[k]).t > Date.now()).map(k => JSON.parse(window.__props[k]).n);
+  const lockOf = (id) => { const l = JSON.parse(window.__props["lock:" + id] || "null"); return l && l.t > Date.now() ? l : null; };
+  const expire = (id) => { const l = JSON.parse(window.__props["lock:" + id]); l.t = Date.now() - 1000; window.__props["lock:" + id] = JSON.stringify(l); };
+  const poll = async () => { window.ImagePage.poll(); await wait(120); };
+  const expA = rows("experiments").find(r => r.letter === "A").id, cmpId = rows("comparisons")[0].id;
+  log("0. after adding a comparison and leaving the field: locks", locks());
+
+  // ===== 요구 2: 저장되었고 아무도 쓰고 있지 않으면 바로 푼다 =====
+  const f = q('.cmp [data-cfield="character"]'); f.focus(); f.dispatchEvent(new FocusEvent("focusin", { bubbles: true })); await wait(80);
+  log("2a. while in the field: lock", (lockOf(cmpId) || {}).n);
+  type('.cmp [data-cfield="character"]', "캐릭터 가");
+  f.dispatchEvent(new FocusEvent("focusout", { bubbles: true })); blur(); await wait(250);
+  log("2b. 0.25s after leaving the field", { saved: rows("comparisons")[0].character, lock: lockOf(cmpId) });
+  log("2c. another person can enter right away", api("lock", { tab: "feature", id: cmpId }, AD).ok); api("unlock", { ids: [cmpId] }, AD);
+  upload(0, "A", "a.png"); await wait(30); log("2d. during upload: lock", (lockOf(cmpId) || {}).n);
+  await wait(600); log("2e. after upload", { files: Object.keys(window.__files).length, lock: lockOf(cmpId) });
+  q('[data-exp-row="A"]').click(); await wait(100);
+  log("2f. in the editor page: lock", (lockOf(expA) || {}).n);
+  type('[data-field="title"]', "A 수정"); q('[data-action="save-exp"]').click(); await wait(150);
+  log("2g. saved but still on the page (still writing): lock kept", (lockOf(expA) || {}).n);
+  q('[data-action="show-all-exp"]').click(); await wait(200);
+  log("2h. left the page", { saved: rows("experiments").find(r => r.id === expA).title, lock: lockOf(expA) });
+
+  // ===== 요구 1: 창을 닫으면 바로 푼다 =====
+  q('[data-exp-row="A"]').click(); await wait(100);
+  log("1a. editing: lock", (lockOf(expA) || {}).n);
+  window.ImagePage.unlockOnClose(); await wait(100);
+  log("1b. after the close handler ran", lockOf(expA));
+  log("1c. another person can enter", api("lock", { tab: "feature", id: expA }, AD).ok); api("unlock", { ids: [expA] }, AD);
+  // 닫는 순간의 요청이 버려진 경우: 이어 가기가 끊겨 만료된다
+  api("lock", { tab: "feature", id: expA, sid: "closed-window" }, myTok);
+  const ttl = Math.round((JSON.parse(window.__props["lock:" + expA]).t - Date.now()) / 1000);
+  log("1d. server lifetime of a lock without heartbeat (s)", ttl);
+  expire(expA);
+  log("1e. after it expired another person can enter", api("lock", { tab: "feature", id: expA }, AD).ok); api("unlock", { ids: [expA] }, AD);
+  window.ImagePage.reset && 0;
+
+  // ===== 요구 3: 같은 사람은 다시 들어가서 쓸 수 있다 =====
+  // (지금 화면은 1b 에서 잠금을 놓았지만 수정 페이지는 열려 있다 → 목록으로)
+  await poll(); if (q('[data-action="show-all-exp"]')) q('[data-action="show-all-exp"]').click(); await wait(100);
+  api("lock", { tab: "feature", id: expA, sid: "closed-window" }, myTok); // 닫힌 창이 남긴 잠금 (아직 살아 있음)
+  await poll();
+  log("3a. row shows", (q('[data-exp-row="A"] .badge-lock') || {}).textContent);
+  log("3b. another person is still blocked", api("lock", { tab: "feature", id: expA }, AD).message);
+  q('[data-exp-row="A"]').click(); await wait(150);
+  log("3c. same person enters from a new window", { editor: !!q('[data-action="save-exp"]'), owner: (lockOf(expA) || {}).s === mySid });
+  type('[data-field="title"]', "A 다시 수정"); q('[data-action="save-exp"]').click(); await wait(200);
+  log("3d. and can save", rows("experiments").find(r => r.id === expA).title);
+  // 넘겨준 쪽(예전 창)은 이어 가지 못하고 저장도 거절된다
+  log("3e. old window renew", api("lock", { tab: "feature", id: expA, sid: "closed-window", renew: true }, myTok).lost);
+  const verId = rows("versions")[0].id;
+  const r3 = api("sync", { tab: "feature", sid: "closed-window", changes: { experiments: [{ versionId: verId, exp: { id: expA, saved: "saved", title: "예전 창의 내용", purpose: "", format: "", example: "", prompt: "" } }] } }, myTok);
+  log("3f. old window save rejected", [r3.rejected, rows("experiments").find(r => r.id === expA).title]);
+  // 이 창이 수정 중일 때 같은 사람이 또 다른 창에서 들어오면: 이 창의 수정 화면이 닫힌다 (두 곳에서 동시에 고치지 않는다)
+  api("lock", { tab: "feature", id: expA, sid: "third-window" }, myTok);
+  window.ImagePage.heartbeat(); await wait(300);
+  log("3g. this window after takeover", { editor: !!q('[data-action="save-exp"]'), toast: toastText().slice(0, 30) });
+  api("unlock", { ids: [expA], sid: "third-window" }, myTok);
+  // 한동안 이어 가지 못했어도(절전, 백그라운드) 그 사이 아무도 잡지 않았으면 이어서 쓸 수 있다
+  await poll(); q('[data-exp-row="A"]').click(); await wait(150);
+  expire(expA);
+  log("3h. renew after a pause, nobody else came", api("lock", { tab: "feature", id: expA, sid: mySid, renew: true }, myTok).ok);
+  expire(expA); api("lock", { tab: "feature", id: expA }, AD); api("unlock", { ids: [expA] }, AD);
+  log("3i. renew after a pause, someone else edited meanwhile", api("lock", { tab: "feature", id: expA, sid: mySid, renew: true }, myTok).lost);
+  // 비교 이미지도 같은 사람은 넘겨받는다
+  api("unlock", { ids: [expA], sid: mySid }, myTok); await poll(); if (q('[data-action="show-all-exp"]')) q('[data-action="show-all-exp"]').click(); await wait(200);
+  api("lock", { tab: "feature", id: cmpId, sid: "closed-window" }, myTok); await poll();
+  const g = q('.cmp [data-cfield="character"]');
+  log("3j. comparison held by my closed window: field editable", !g.readOnly);
+  g.focus(); g.dispatchEvent(new FocusEvent("focusin", { bubbles: true })); await wait(100);
+  log("3k. taken over on entering", (lockOf(cmpId) || {}).s === mySid);
+  api("unlock", { ids: [cmpId], sid: mySid }, myTok); api("lock", { tab: "feature", id: cmpId }, AD); blur(); await poll();
+  log("3l. held by another person: field read-only", q('.cmp [data-cfield="character"]').readOnly);
+} catch (err) { out.push("ERR " + err.stack); }
+  const pre = document.createElement("pre"); pre.id = "RESULT"; pre.textContent = out.join("\n"); document.body.appendChild(pre);
+})();
+</script>

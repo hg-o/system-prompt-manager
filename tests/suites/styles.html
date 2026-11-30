@@ -1,0 +1,77 @@
+<script>
+// 화면별 계산된 스타일: 화면마다 모든 요소의 계산된 스타일(::before, ::after 포함)을 하나의 값으로 줄여 적는다.
+// CSS 를 정리(순서 변경, 중복 합치기)해도 모양이 그대로인지 확인하는 용도다. 모양을 일부러 바꾸면 값이 달라지므로 run-all.ps1 -Update 로 다시 저장한다.
+// 어떤 요소가 달라졌는지 보려면: run.ps1 -Test styles -Pre "window.__detail = '화면 이름'"
+(async () => { const out = []; try {
+  const wait = (ms) => new Promise(r => setTimeout(r, ms));
+  window.addEventListener("error", (e) => out.push("JS ERROR " + e.message + " @" + e.lineno));
+  localStorage.clear();
+  document.querySelectorAll('link[href*="cdn.jsdelivr"]').forEach((l) => l.remove()); // 글꼴을 받았는지에 따라 값이 달라지지 않게
+  if (!document.getElementById("login-view").offsetParent && document.getElementById("logout")) { document.getElementById("logout").click(); await wait(50); }
+  const still = document.createElement("style"); still.textContent = "*, *::before, *::after { transition: none !important; animation: none !important; }"; document.head.appendChild(still);
+  const $ = (s) => document.querySelector(s);
+  const P = document.getElementById("image-page");
+  const q = (s) => P.querySelector(s);
+  const hash = (text, h) => { for (let i = 0; i < text.length; i++) h = ((h << 5) + h + text.charCodeAt(i)) | 0; return h; };
+  // 글자 수·날짜에 따라 달라지는 값(계산된 크기와 위치)은 빼고 비교한다. window.__layout 을 주면 이것들도 넣는다 (같은 날 정리 전후를 비교할 때)
+  const LAYOUT = /^(width|height|inline-size|block-size|top|left|right|bottom|inset-.*|margin-.*|perspective-origin|transform-origin)$/;
+  const styleOf = (el, pseudo) => { const cs = getComputedStyle(el, pseudo); let h = 5381; for (const name of [...cs].sort()) if (window.__layout || !LAYOUT.test(name)) h = hash(name + ":" + cs.getPropertyValue(name) + ";", h); return h; }; // 브라우저가 속성(특히 CSS 변수)을 나열하는 순서가 실행마다 달라서 정렬한다
+  const pathOf = (el) => { const parts = []; for (let n = el; n && n !== document.body; n = n.parentElement) parts.unshift(n.tagName.toLowerCase() + (n.className && n.className.baseVal === undefined ? "." + String(n.className).trim().split(/\s+/).join(".") : "")); return parts.slice(-4).join(" > "); };
+  const snap = (name) => {
+    let h = 5381, n = 0; const detail = [];
+    document.body.querySelectorAll("*").forEach((el) => {
+      if (el.tagName === "SCRIPT" || el.tagName === "STYLE" || el.id === "RESULT") return;
+      let e = styleOf(el);
+      for (const pseudo of ["::before", "::after", "::placeholder"]) if (pseudo === "::placeholder" ? el.placeholder : getComputedStyle(el, pseudo).content !== "none") e = hash(String(styleOf(el, pseudo)), e);
+      h = hash(String(e), h); n++;
+      if (window.__detail === name) detail.push(pathOf(el) + " " + e);
+      if (window.__dump === name) for (const ps of ["::before", "::after", "::placeholder"]) { if (ps === "::placeholder" ? !el.placeholder : getComputedStyle(el, ps).content === "none") continue; const cs = getComputedStyle(el, ps); for (let i = 0; i < cs.length; i++) detail.push(pathOf(el) + ps + " | " + cs[i] + ": " + cs.getPropertyValue(cs[i])); }
+      if (window.__dump === name) { const cs = getComputedStyle(el); for (let i = 0; i < cs.length; i++) detail.push(pathOf(el) + " | " + cs[i] + ": " + cs.getPropertyValue(cs[i])); }
+    });
+    out.push(name + ": " + n + " elements, " + h);
+    for (const line of detail) out.push(line);
+  };
+  const login = async (id) => { $("#login-id").value = id; $("#login-submit").click(); await wait(800); };
+  const nav = async (name) => { document.querySelector('[data-nav="' + name + '"]').click(); await wait(80); };
+  const closeAll = () => document.querySelectorAll(".modal:not([hidden]) [data-close]").forEach((b) => b.click());
+
+  out.push("viewport " + innerWidth + "x" + innerHeight + " dpr " + devicePixelRatio); snap("login");
+  document.getElementById("open-signup") && document.getElementById("open-signup").click(); snap("signup modal"); closeAll();
+  // Admin: 최종 선택 → 실험완료, 계정 관리, BYK 항목 관리
+  await login("admin@webtoon.com"); snap("home (admin)");
+  await nav("feature"); snap("testing (admin)");
+  q('[data-action="pick-start"]').click(); q('[data-exp-row]').click(); snap("picking final");
+  q('[data-action="pick-confirm"]').click(); if (!document.getElementById("confirm-modal").hidden) document.getElementById("confirm-ok").click(); await wait(50); snap("done (admin)");
+  await nav("admin"); await wait(300); snap("admin");
+  await nav("byk"); document.getElementById("sub-manage").click(); await wait(100); snap("subs modal"); closeAll();
+  document.getElementById("logout").click(); await wait(50);
+
+  // Editor: 실험완료 → 의견수렴중 → 실험안 작성 → 실험 설계로 거슬러 올라가며 본다
+  await login("ed@webtoon.com"); snap("home");
+  await nav("feature"); snap("done (editor)");
+  const back = async () => { q('[data-action="go-back"]').click(); document.getElementById("confirm-ok").click(); await wait(50); };
+  await back(); snap("testing (editor)");
+  q('[data-action="view-img"]').click(); snap("image viewer"); closeAll();
+  q('[data-action="open-trash"]').click(); await wait(50); snap("trash modal"); closeAll();
+  q('[data-action="delete-version"]').click(); snap("delete modal"); closeAll();
+  q('[data-action="go-back"]').click(); snap("confirm modal"); document.getElementById("confirm-ok").click(); await wait(50);
+  snap("draft overview");
+  q('.cmp [data-action="remove-cmp-img"]').click(); q('[data-action="view-img"]').click(); document.getElementById("image-modal-next").click(); document.getElementById("image-modal-prev").click(); snap("image viewer (first of several)"); closeAll();
+  q('[data-action="confirm-candidates"]').click(); snap("alert modal"); closeAll(); snap("draft overview (blocked)");
+  q('.cmp [data-action="open-own-prompt"]').click(); snap("prompt modal"); closeAll();
+  q('[data-exp-row]').click(); await wait(50); snap("experiment editor");
+  q('[data-action="save-temp"]').click(); snap("experiment editor (temp saved)");
+  q('[data-action="show-all-exp"]').click(); await wait(50); snap("draft overview (temp experiment)");
+  q('[data-action="go-stage"][data-status="design"]').click(); await wait(50); snap("design list");
+  q('[data-action="design-menu"]').click(); snap("design menu"); q('[data-action="design-write"]').click(); await wait(50); snap("design form");
+  q('[data-action="design-form-close"]').click(); if (!document.getElementById("confirm-modal").hidden) document.getElementById("confirm-ok").click(); await wait(50);
+  const sel = q('[data-action="select-version"]'); sel.value = "0"; sel.dispatchEvent(new Event("change", { bubbles: true })); await wait(50);
+  snap("final version");
+  await nav("byk"); snap("byk");
+  await nav("gen-prompt"); snap("gen prompt");
+  document.getElementById("logout").click(); await wait(50);
+  await login("viewer@webtoon.com"); await nav("feature"); snap("viewer");
+} catch (err) { out.push("ERR " + err.stack); }
+  const pre = document.createElement("pre"); pre.id = "RESULT"; pre.textContent = out.join("\n"); document.body.appendChild(pre);
+})();
+</script>

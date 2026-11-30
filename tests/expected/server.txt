@@ -1,0 +1,46 @@
+empty: "버전이 없습니다. ＋ 새 버전 추가 휴지통"
+sheet versions: ["1/draft/feature"]
+sheet designs: ["설계 1/<p>본문 <b>굵게</b></p>"]
+sheet exps: ["A:A안","B:B안"]
+sheet cmps: ["1:캐릭터 1"]
+sheet images: 2
+calls so far: "version,login,listSubs,loadArea,lock,sync,upload,unlock"
+server cleans body: "<h3>제목</h3><p>글 <b>굵게</b></p>링크"
+other add: [true,[]]
+both kept (sheet): ["1:캐릭터 1","2:다른 사람의 비교 이미지","3:내 두 번째"]
+screen after sync: {"cmps":["캐릭터 1","다른 사람의 비교 이미지","내 두 번째"],"exps":["V1-A:A안","V1-B:B안","V1-C:C안(다른 사람)"]}
+other locks A: true
+blocked: {"editor":false,"toast":"관리자 님이 수정 중입니다.","badge":"관리자 님이 수정 중"}
+locked edit rejected: [["관리자 님이 수정 중이어서 반영하지 못했습니다."],"A안"]
+badge gone after poll: true
+enter ok: {"editor":true,"lock":"에디터"}
+saved & unlocked: ["A안 수정",true]
+inline lock released once saved and left: true
+cmp locked ui: {"ro":true,"badge":"관리자 님이 수정 중","del":false,"otherEditable":true}
+blocked alert: ["비교 이미지 1에 이미지가 비어 있는 칸이 있습니다 (V1-C).","비교 이미지 2에 이미지가 비어 있는 칸이 있습니다 (V1-A, V1-B, V1-C).","비교 이미지 3에 이미지가 비어 있는 칸이 있습니다 (V1-A, V1-B, V1-C)."]
+after deletes (sheet): {"exps":["A","B","C(휴지통)"],"cmps":["1","2(휴지통)","3(휴지통)"]}
+status: "testing"
+editor sees: {"pick":false,"hint":"최종 선택은 Admin만 할 수 있습니다.","pinned":"설계 1","opt":"V1 : 설계 1 (현재)"}
+viewer vote: true
+viewer sync denied: "권한이 없습니다."
+frozen stage rejected: [["지금 단계에서는 고칠 수 없는 내용이어서 반영하지 못했습니다."],"A안 수정"]
+editor finalize rejected: [["최종 선택은 Admin만 할 수 있습니다."],"testing",false]
+vote shown after poll: ["0표","1표"]
+admin finalize: [[],"done"]
+editor done view: {"final":"B안 최종","confirmBtn":false,"hint":"최종 확정은 Admin만 할 수 있습니다.","gallery":["비교 이미지 1 1표"]}
+final edit saved: "에디터가 다듬음"
+trash: ["실험안|V1-C · C안(다른 사람)|x","비교 이미지|V1 · 비교 이미지 2 · 다른 사람의 비교 이미지|x","비교 이미지|V1 · 비교 이미지 3 · 내 두 번째|x"]
+version trashed: {"screen":"버전이 없습니다. ＋ ","sheet":["V1/에디터"]}
+editor emptyTrash denied: "권한이 없습니다."
+restored: {"toast":"복원했습니다.","opts":["＋ 새 버전 추가","V1 : 설계 1 (현재)"],"trashLeft":3,"final":"B안 최종","votes":1}
+admin emptyTrash: {"ok":true,"exps":["A","B","Final"],"cmps":1,"images":2,"files":[2,2]}
+subs seeded: [10,"COVER_ENHANCE",0]
+editor editSub denied: "권한이 없습니다."
+rename: ["COVER_V2",["COVER_V2"],1,"알 수 없는 화면입니다. 화면을 새로고침해 주세요."]
+deleted sub: [false,["COVER_V2"]]
+purged: [0,9]
+listUsers (admin): ["관리자:Admin","에디터:Editor","뷰어:Viewer"]
+listUsers (editor): "권한이 없습니다."
+self change: "자기 계정의 권한은 바꿀 수 없습니다."
+logged out: {"login":true,"msg":"권한이 변경되었습니다. 다시 로그인해 주세요.","stored":null}
+blank → pending: ["pending",["Admin/","Viewer/","/Viewer"]]

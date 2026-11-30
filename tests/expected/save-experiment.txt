@@ -1,0 +1,6 @@
+right after save: {"syncCalls":0,"editorOpen":true,"toast":"저장되었습니다.","pos":"fixed"}
+100ms later: sheet: [["T1","saved"]]
+second save: {"syncCalls":1,"sheet":[["T2","saved"]],"badgeNew":false}
+temp save: {"sheet":[["T3","temp"]],"toast":"임시 저장되었습니다."}
+no title: {"note":"저장하려면 제목을 입력해 주세요. 아","sheet":[["T3","temp"]]}
+back to list: {"confirmOpen":false,"rows":1,"lock":0}

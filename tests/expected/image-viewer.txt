@@ -1,0 +1,14 @@
+open A: {"empty":false,"img":true,"open":true,"name":"비교 이미지 1 · V2-A · [샘플] Feature V2-A 실험","count":"1 / 3","alt":"V2-A #1.png","prev":"off","next":"on"}
+next → B: {"empty":false,"img":true,"open":true,"name":"비교 이미지 1 · V2-B · [샘플] Feature V2-B 실험","count":"2 / 3","alt":"V2-B #1.png","prev":"on","next":"on"}
+next → C (last): {"empty":false,"img":true,"open":true,"name":"비교 이미지 1 · V2-C · [샘플] Feature V2-C 실험","count":"3 / 3","alt":"V2-C #1.png","prev":"on","next":"off"}
+next at end (stays): "비교 이미지 1 · V2-C · [샘플] Feature V2-C 실험"
+← key → B: {"empty":false,"img":true,"open":true,"name":"비교 이미지 1 · V2-B · [샘플] Feature V2-B 실험","count":"2 / 3","alt":"V2-B #1.png","prev":"on","next":"on"}
+prev → A (first): {"empty":false,"img":true,"open":true,"name":"비교 이미지 1 · V2-A · [샘플] Feature V2-A 실험","count":"1 / 3","alt":"V2-A #1.png","prev":"off","next":"on"}
+← at start (stays): "비교 이미지 1 · V2-A · [샘플] Feature V2-A 실험"
+closed: key ignored: [false,"비교 이미지 1 · V2-A · [샘플] Feature V2-A 실험"]
+cmp 2 open B: {"empty":false,"img":true,"open":true,"name":"비교 이미지 2 · V2-B · [샘플] Feature V2-B 실험","count":"2 / 3","alt":"V2-B #2.png","prev":"on","next":"on"}
+cmp 2 next: "비교 이미지 2 · V2-C · [샘플] Feature V2-C 실험"
+after removing B: open A: {"empty":false,"img":true,"open":true,"name":"비교 이미지 1 · V2-A · [샘플] Feature V2-A 실험","count":"1 / 3","alt":"V2-A #1.png","prev":"off","next":"on"}
+next → B (empty): {"empty":true,"img":false,"open":true,"name":"비교 이미지 1 · V2-B · [샘플] Feature V2-B 실험","count":"2 / 3","alt":"","prev":"on","next":"on"}
+next → C: {"empty":false,"img":true,"open":true,"name":"비교 이미지 1 · V2-C · [샘플] Feature V2-C 실험","count":"3 / 3","alt":"V2-C #1.png","prev":"on","next":"off"}
+gallery open: {"empty":false,"img":true,"open":true,"name":"비교 이미지 1 · V1-A · [샘플] Feature V1-A 실험","count":"1 / 2","alt":"V1-A #1.png","prev":"off","next":"on"}
