@@ -1944,7 +1944,7 @@
            <button type="button" class="btn btn--primary btn--sm" data-action="pick-confirm" ${ctx.picking.letter ? "" : "disabled"}>확정</button>`
         : `<button type="button" class="btn btn--primary btn--sm" data-action="pick-start" ${n ? "" : "disabled"}>최종 선택</button>`;
     else if (overview && ctx.canEdit && at("testing", "testing")) sectionActions = `<span class="admin-only">최종 선택은 Admin만 할 수 있습니다.</span>`;
-    // 대표 설계안 제목: 실험안 작성부터의 모든 단계 화면 위에 고정한다
+    // 대표 설계안 제목: 실험안 작성부터의 모든 단계 화면에서 버전·상태 블록 아래(실험안 위)에 두고, 스크롤하면 화면 위에 붙는다
     const pinned =
       !inDesign && mainTitle(v)
         ? `<div class="main-design"><span class="main-design__label">대표 설계안</span><span class="main-design__title" title="${esc(mainTitle(v))}">${esc(mainTitle(v))}</span></div>`
@@ -1953,7 +1953,6 @@
     const emptyText = can.editDraft() ? "아직 실험안이 없습니다. '+ 실험안 추가'로 실험안을 만들어 주세요." : "실험안이 없습니다.";
 
     ctx.container.innerHTML = `
-      ${pinned}
       <section class="panel${v.status === "final" ? " is-final-version" : ""}">
         <div class="version-head">
           <div class="version-meta">
@@ -1975,6 +1974,7 @@
         ${statusRow(v)}
         ${inDesign ? designBlock(v) : ""}
       </section>
+      ${pinned}
 
       <section class="exp-section" ${inDesign ? "hidden" : ""}>
         <div class="exp-section__head">

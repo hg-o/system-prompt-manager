@@ -691,6 +691,7 @@ body.is-app .bg-blob { display: none; }
 .input[readonly]:focus { border-color: var(--border); box-shadow: none; }
 
 .exp-section { margin-top: 32px; }
+.main-design + .exp-section { margin-top: 20px; }
 .exp-section__head {
   display: flex;
   align-items: center;
@@ -1357,7 +1358,7 @@ body.is-app .bg-blob { display: none; }
 .nav-item__dot { margin-left: auto; box-shadow: 0 0 0 3px rgba(239, 68, 68, .25); }
 .admin-only { font-size: 12.5px; color: var(--subtle); }
 
-/* 대표 설계안 제목: 실험안 작성부터의 화면 위에 고정 */
+/* 대표 설계안 제목: 버전·상태 블록 아래(실험안 위). 스크롤하면 화면 위에 붙는다 */
 .main-design {
   position: sticky;
   top: 0;
@@ -1365,7 +1366,7 @@ body.is-app .bg-blob { display: none; }
   display: flex;
   align-items: center;
   gap: 10px;
-  margin: 0 0 12px;
+  margin: 16px 0 0;
   padding: 10px 16px;
   border: 1px solid #d5f5e3;
   border-radius: 12px;
@@ -1483,5 +1484,5 @@ body.is-app .bg-blob { display: none; }
   .design-form__actions, .prompt-modal__actions { flex-wrap: wrap; }
 }
 
-:root { --build: "2026-11-30.1"; }
+:root { --build: "2026-11-30.2"; }
 </style>
