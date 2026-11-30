@@ -16,9 +16,12 @@ $suites = @(
   @{ name = "lock-release"; live = $true },           # 잠금이 풀리는 때
   @{ name = "image-viewer" },                         # 이미지 크게 보기
   @{ name = "overflow" },                             # 가로로 넘치는 요소 (넓은 화면)
-  @{ name = "overflow"; as = "overflow-narrow"; w = 700 },
+  @{ name = "overflow"; as = "overflow-narrow"; w = 700 },   # 창 700 = 화면 폭 666 (태블릿 세로)
+  @{ name = "overflow"; as = "overflow-phone"; frame = 400 }, # 화면 폭 400 (휴대폰). 480 이하 규칙이 걸린다
+  @{ name = "overflow"; as = "overflow-phone-small"; frame = 320 },
   @{ name = "styles" },                               # 화면별 계산된 스타일 (CSS 를 정리해도 모양이 그대로인지)
-  @{ name = "styles"; as = "styles-narrow"; w = 700 }
+  @{ name = "styles"; as = "styles-narrow"; w = 700 },
+  @{ name = "styles"; as = "styles-phone"; frame = 400 }
 )
 $utf8 = New-Object Text.UTF8Encoding $false
 $failed = @()
@@ -27,8 +30,9 @@ foreach ($s in $suites) {
   if ($Only.Count -and ($Only -notcontains $as)) { continue }
   $w = if ($s.w) { $s.w } else { 1400 }
   $live = [bool]$s.live
+  $frame = if ($s.frame) { $s.frame } else { 0 }
   # 테스트가 멈추면(예: alert) 90초 뒤에 그만둔다
-  $job = Start-Job -ScriptBlock { param($here, $name, $live, $w) if ($live) { & "$here\run.ps1" -Test $name -Live -W $w } else { & "$here\run.ps1" -Test $name -W $w } } -ArgumentList $here, $s.name, $live, $w
+  $job = Start-Job -ScriptBlock { param($here, $name, $live, $w, $frame) if ($live) { & "$here\run.ps1" -Test $name -Live -W $w -Frame $frame } else { & "$here\run.ps1" -Test $name -W $w -Frame $frame } } -ArgumentList $here, $s.name, $live, $w, $frame
   if (Wait-Job $job -Timeout 90) { $out = (Receive-Job $job) -join "`n" } else {
     $out = "HUNG"
     Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" | Where-Object { $_.CommandLine -like "*--headless*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -Confirm:$false -ErrorAction SilentlyContinue }

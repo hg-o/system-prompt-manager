@@ -21,6 +21,7 @@ powershell -File tests\run.ps1 -Test server -Live   # 하나를 돌려 결과만
 | --- | --- |
 | `run.ps1` | 테스트 하나를 돌립니다. `index.html` 끝에 `suites/<이름>.html`의 스크립트를 붙여 `.work/run.html`을 만들고 Edge로 엽니다. 스크립트가 `<pre id="RESULT">`에 적은 글이 결과입니다. |
 | `run-all.ps1` | 테스트 목록(이름, 서버 흉내 여부, 화면 폭)을 차례로 돌리고 `expected/`와 비교합니다. 실행마다 달라지는 id는 가립니다. |
+| `dump_sheets.html` | `run.ps1 -Sheets`가 붙이는 스크립트. 저장된 내용 전체를 결과 뒤에 적습니다. |
 | `gas_shim.js` | Apps Script 흉내. `SpreadsheetApp`, `DriveApp`, `PropertiesService`, `LockService`, `google.script.run` 등을 메모리로 흉내 내어 `apps-script/Code.gs`를 브라우저에서 그대로 실행합니다(`-Live`). 시트 내용은 `window.__sheets`, 스크립트 속성은 `window.__props`, Drive 파일은 `window.__files`로 볼 수 있습니다. `setInterval`은 꺼 두었으므로 주기 동작(다른 사람 변경 받아 오기, 잠금 이어 가기)은 `ImagePage.poll()`, `ImagePage.heartbeat()`로 직접 부릅니다. |
 | `suites/` | 테스트 스크립트 |
 | `expected/` | 기대 결과 |
@@ -39,12 +40,14 @@ powershell -File tests\run.ps1 -Test server -Live   # 하나를 돌려 결과만
 | `lock-conflicts` | ○ | 수정 중인 곳과 충돌하는 동작 막기(버전 삭제, 단계 변경, 실험안 삭제, BYK 항목) |
 | `lock-release` | ○ | 잠금이 풀리는 때(창 닫기, 저장 후 즉시, 같은 사람의 재진입) |
 | `image-viewer` | | 이미지 크게 보기의 좌우 화살표, 빈 칸 |
-| `overflow`, `overflow-narrow` | | 가로로 넘치는 요소가 없는지 (폭 1400, 700) |
-| `styles`, `styles-narrow` | | 화면 30개의 모든 요소의 계산된 스타일. CSS를 정리해도 모양이 그대로인지 확인합니다. |
+| `overflow`, `overflow-narrow`, `overflow-phone`, `overflow-phone-small` | | 가로로 넘치는 요소가 없는지 (화면 폭 1366, 666, 400, 320) |
+| `styles`, `styles-narrow`, `styles-phone` | | 화면 32개의 모든 요소의 계산된 스타일 (화면 폭 1366, 666, 400). CSS를 정리해도 모양이 그대로인지 확인합니다. |
 
 ## 알아 둘 점
 
 - **실제 Apps Script에서 돌리는 테스트가 아닙니다.** `gas_shim.js`가 흉내 내지 않는 것(실제 시트·Drive의 속도와 제한, 도메인 로그인, iframe 안의 클립보드, 창을 닫는 순간의 요청)은 배포 후 직접 확인해야 합니다.
 - `styles`는 글자 수나 날짜에 따라 달라지는 값(계산된 크기·위치)을 빼고 비교합니다. CSS를 크게 정리할 때는 `run.ps1 -Test styles -Pre "window.__layout = 1"`로 그 값까지 넣은 결과를 정리 전후로 직접 비교합니다. 어떤 요소가 달라졌는지는 `-Pre "window.__detail = '화면 이름'"`으로 봅니다.
+- **화면 폭:** 헤드리스 Edge는 창을 약 550px 아래로 줄이지 못하고, 화면 폭은 창보다 34px 좁습니다(`-W 700` → 666px, 최소 518px). 휴대폰 폭은 `-Frame 400`처럼 화면을 그 폭의 프레임 안에 띄워서 봅니다.
+- **저장 코드를 고칠 때:** `run.ps1 -Test server -Live -Sheets`는 결과 뒤에 저장된 내용 전체(모든 시트의 모든 행, Drive 파일, 스크립트 속성)를 붙입니다. 고치기 전 코드와 고친 뒤 코드로 각각 돌려 출력을 비교하면, 저장되는 데이터가 한 글자도 달라지지 않았는지 알 수 있습니다. 서버 흉내를 쓰는 테스트 6개(`server`, `server-trash`, `save-experiment`, `save-comparisons`, `lock-conflicts`, `lock-release`)에 모두 쓸 수 있습니다.
 - 테스트는 `alert`를 띄우면 멈춥니다(헤드리스에서는 닫을 수 없음). `run-all.ps1`은 90초가 지나면 `HUNG`으로 적고 넘어갑니다.
 - 테스트 계정(`ed@webtoon.com` 등)과 비밀번호는 흉내 낸 서버 안에서만 쓰는 가짜입니다.

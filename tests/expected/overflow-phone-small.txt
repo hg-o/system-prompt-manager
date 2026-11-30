@@ -1,0 +1,7 @@
+home: width 320 wide []
+feature testing: width 320 wide []
+draft view: width 320 wide []
+design view: width 320 wide []
+final view: width 320 wide []
+admin: width 320 wide []
+byk: width 320 wide []

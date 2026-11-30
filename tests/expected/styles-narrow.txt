@@ -21,6 +21,8 @@ draft overview (blocked): 628 elements, 1183819243
 prompt modal: 628 elements, -987222468
 experiment editor: 522 elements, -2114333472
 experiment editor (temp saved): 524 elements, 2103061853
+experiment editor (title missing): 524 elements, 596675147
+experiment editor (unsaved changes): 524 elements, -1333240990
 draft overview (temp experiment): 631 elements, -1055261709
 design list: 537 elements, -1491975770
 design menu: 545 elements, -1426726486

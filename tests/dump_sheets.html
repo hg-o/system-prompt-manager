@@ -1,0 +1,29 @@
+<script>
+// run.ps1 -Sheets: 테스트가 끝나면(결과가 적히면) 저장된 내용 전체를 결과 뒤에 붙인다.
+// 실행마다 달라지는 것(id, 날짜, 비밀번호 해시, 잠금 만료 시각)은 가려서, 같은 동작이면 항상 같은 글이 나오게 한다.
+(function wait() {
+  const pre = document.getElementById("RESULT");
+  if (!pre) return setTimeout(wait, 20);
+  const ids = {};
+  const norm = (text) => String(text)
+    .replace(/\b(ver|exp|cmp|des|sub|img|vote|op)_[A-Za-z0-9]{6,}/g, (m) => ids[m] || (ids[m] = m.split("_")[0] + "#" + (Object.keys(ids).length + 1)))
+    .replace(/\d{4}-\d{2}-\d{2}( \d{2}:\d{2})?/g, (m) => (m.length > 10 ? "DATE TIME" : "DATE"));
+  const out = ["", "===== 저장된 내용 ====="];
+  Object.keys(window.__sheets).sort().forEach((name) => {
+    const data = window.__sheets[name].data;
+    const header = (data[0] || []).map(String);
+    out.push("== 시트 " + name + ": " + Math.max(data.length - 1, 0) + "행");
+    data.forEach((row, i) => {
+      // users 시트의 비밀번호 해시와 salt 는 실행마다 다르므로 있고 없음만 적는다
+      const cells = row.map((v, j) => (name === "users" && i > 0 && /password|salt/.test(header[j]) ? (v === "" ? "" : "(있음)") : v));
+      out.push(norm(JSON.stringify(cells)));
+    });
+  });
+  out.push("== Drive 파일");
+  Object.keys(window.__files).sort().forEach((id) => out.push(id + " " + window.__files[id].blob.name + " 폴더 " + window.__files[id].folder));
+  out.push("== 스크립트 속성");
+  Object.keys(window.__props).map(norm).sort().forEach((key, i) => out.push(key));
+  Object.keys(window.__props).filter((k) => k.indexOf("rev:") === 0).sort().forEach((k) => out.push(k + " = " + window.__props[k]));
+  pre.textContent += out.join("\n");
+})();
+</script>

@@ -61,6 +61,8 @@
   q('.cmp [data-action="open-own-prompt"]').click(); snap("prompt modal"); closeAll();
   q('[data-exp-row]').click(); await wait(50); snap("experiment editor");
   q('[data-action="save-temp"]').click(); snap("experiment editor (temp saved)");
+  { const t = q('[data-exp-card] [data-field="title"]'); const keep = t.value; t.value = ""; t.dispatchEvent(new Event("input", { bubbles: true })); q('[data-action="save-exp"]').click(); snap("experiment editor (title missing)");
+    const t2 = q('[data-exp-card] [data-field="title"]'); t2.value = keep; t2.dispatchEvent(new Event("input", { bubbles: true })); snap("experiment editor (unsaved changes)"); q('[data-action="save-temp"]').click(); }
   q('[data-action="show-all-exp"]').click(); await wait(50); snap("draft overview (temp experiment)");
   q('[data-action="go-stage"][data-status="design"]').click(); await wait(50); snap("design list");
   q('[data-action="design-menu"]').click(); snap("design menu"); q('[data-action="design-write"]').click(); await wait(50); snap("design form");
