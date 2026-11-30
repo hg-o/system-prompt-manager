@@ -1535,3 +1535,15 @@ body.is-app .bg-blob { display: none; }
   font-weight: 600;
 }
 .image-modal__empty svg { width: 56px; height: 56px; }
+
+/* 실험안 작성: 임시저장·저장 버튼 줄이 화면 아래에 떠서 스크롤을 따라다닌다 */
+.exp__footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 4;
+  margin: 20px -22px -22px;
+  padding: 12px 22px;
+  border-radius: 0 0 14px 14px;
+  background: #fff;
+  box-shadow: 0 -8px 16px -12px rgba(17, 24, 39, .35);
+}

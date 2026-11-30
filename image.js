@@ -2243,7 +2243,8 @@
     });
   }
 
-  // mode: "temp"(임시저장: 작성 페이지에 머문다) | "saved"(저장: 전체보기로 돌아간다)
+  // mode: "temp"(임시저장) | "saved"(저장). 둘 다 작성 페이지에 머물고, 누르는 즉시 서버로 보낸다(모아 보내기를 기다리지 않는다).
+  // 저장 버튼은 화면 아래에 떠서 스크롤을 따라다니므로 작성하는 동안 여러 번 누를 수 있다. 전체보기로는 '← 전체보기'로 돌아간다
   function saveEditor(mode) {
     const ed = ctx.editor;
     if (!ed || !can.editDraft()) return;
@@ -2269,16 +2270,11 @@
     if (pos >= 0) v.experiments[pos] = snapshot;
     else v.experiments.push(snapshot);
     touch();
-    if (mode === "saved") {
-      release(d.id);
-      ctx.editor = null;
-      tabState().exp = null;
-    } else {
-      Object.assign(ed, { isNew: false, dirty: false, error: "", note: "" });
-      holdPage(d.id);
-    }
+    Object.assign(ed, { isNew: false, dirty: false, error: "", note: "" });
+    holdPage(d.id);
+    flushSave(); // 누른 그 상태를 바로 저장한다
     render();
-    if (mode === "temp") toast("임시 저장되었습니다.");
+    toast(mode === "temp" ? "임시 저장되었습니다." : "저장되었습니다.");
   }
 
   // "실험안 후보 확정": 의견수렴중으로 넘어가고, 실험 설계·실험안·비교 이미지는 보기 전용이 된다.
