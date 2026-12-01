@@ -1,37 +1,37 @@
 viewport 666x1256 dpr 1
 login: 398 elements, 687471245
-signup modal: 398 elements, 1502049103
+signup modal: 398 elements, 151468045
 home (admin): 513 elements, -545192033
 testing (admin): 748 elements, 1692324023
 picking final: 749 elements, 845312238
 done (admin): 615 elements, -626287086
 admin: 618 elements, 1037968868
 admin tickets: 618 elements, 1486073120
-ticket content: 633 elements, 738883961
-ticket author: 625 elements, -890628756
-ticket form: 625 elements, 4780715
-ticket form (errors): 625 elements, -150163131
-subs modal: 673 elements, -1342702972
+ticket content: 633 elements, -1571017794
+ticket author: 625 elements, 1094436785
+ticket form: 625 elements, 414749382
+ticket form (errors): 625 elements, -663003279
+subs modal: 673 elements, -2140076473
 home: 673 elements, 1286643606
 done (editor): 673 elements, 1131605736
 testing (editor): 806 elements, 729795567
 image viewer: 806 elements, 1875223425
-trash modal: 807 elements, -88034494
-delete modal: 811 elements, 1228239547
-confirm modal: 811 elements, -366030592
+trash modal: 807 elements, -338003332
+delete modal: 811 elements, -2079620615
+confirm modal: 811 elements, 143491437
 draft overview: 752 elements, -1199001540
 image viewer (first of several): 753 elements, 1629189773
-alert modal: 758 elements, 1591723355
-draft overview (blocked): 758 elements, -85418324
-prompt modal: 758 elements, -2019236195
+alert modal: 758 elements, 1001659278
+draft overview (blocked): 758 elements, 1490558719
+prompt modal: 758 elements, -1558869574
 experiment editor: 652 elements, -904988351
 experiment editor (temp saved): 654 elements, 1163802942
-experiment editor (title missing): 654 elements, -217234260
-experiment editor (unsaved changes): 654 elements, 1977001219
+experiment editor (title missing): 654 elements, -812360953
+experiment editor (unsaved changes): 654 elements, 1381874526
 draft overview (temp experiment): 761 elements, -726555308
 design list: 667 elements, 246191175
 design menu: 675 elements, 415241291
-design form: 664 elements, 1965170618
+design form: 673 elements, 548472761
 final version: 690 elements, 1955178887
 byk: 690 elements, -1767083833
 gen prompt: 813 elements, -788432634

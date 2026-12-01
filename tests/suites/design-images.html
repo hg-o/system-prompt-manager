@@ -1,0 +1,97 @@
+<script>
+// 서버 흉내: 직접 작성한 실험 설계안의 이미지 첨부 (최대 10장, image 폴더, 저장·보기·빼기, 예전 화면의 저장, 휴지통 비우기)
+(async () => { const out = []; try {
+  const log = (k, v) => out.push(k + ": " + JSON.stringify(v));
+  const wait = (ms) => new Promise(r => setTimeout(r, ms));
+  window.addEventListener("error", (e) => out.push("JS ERROR " + e.message + " @" + e.lineno));
+  localStorage.clear();
+  const $ = (s) => document.querySelector(s);
+  const P = document.getElementById("image-page");
+  const q = (s) => P.querySelector(s), qa = (s) => [...P.querySelectorAll(s)];
+  const ok = () => document.getElementById("confirm-ok").click();
+  const type = (s, val) => { const el = q(s); if (!el) throw new Error("missing " + s); el.value = val; el.dispatchEvent(new Event("input", {bubbles:true})); };
+  const del = () => { const di = document.getElementById("delete-input"); di.value = "Delete This Version"; di.dispatchEvent(new Event("input", { bubbles: true })); document.getElementById("delete-confirm").click(); };
+  const upload = (i, letter, name) => { const input = qa(".cmp")[i].querySelector(`[data-action="add-cmp-img"][data-exp="${letter}"]`); const dt = new DataTransfer(); dt.items.add(new File(["x"], name, { type: "image/png" })); input.files = dt.files; input.dispatchEvent(new Event("change", { bubbles: true })); };
+  const rows = (n) => { const d = window.__sheets[n].data; const h = d[0]; return d.slice(1).filter(r => r.some(v => v !== "")).map(r => Object.fromEntries(h.map((k, i) => [k, r[i] === undefined ? "" : r[i]]))); };
+  const toastText = () => (document.querySelector(".toast") || {}).textContent;
+  const closeModal = (id) => document.querySelector(`#${id} [data-close]`).click();
+  const opts = () => [...q('[data-action="select-version"]').options].map(o => o.textContent);
+  const blur = () => document.activeElement && document.activeElement.blur();
+
+  // 계정 3개
+  const mk = (name, id, role) => { api("signup", { name, id, password: "Passw0rd!", role: role === "Admin" ? "Editor" : role }); const u = window.__sheets.users.data; const r = u.findIndex(x => x[1] === id); u[r][4] = true; u[r][3] = role; };
+  mk("관리자", "ad@webtoon.com", "Admin"); mk("에디터", "ed@webtoon.com", "Editor"); mk("뷰어", "vi@webtoon.com", "Viewer");
+  const tok = (id) => api("login", { id, password: "Passw0rd!" }).token;
+  const AD = tok("ad@webtoon.com"), VI = tok("vi@webtoon.com");
+  const load = (t) => api("loadArea", { tab: "feature" }, t);
+
+  $("#login-id").value = "ed@webtoon.com"; $("#login-pw").value = "Passw0rd!"; $("#login-submit").click(); await wait(300);
+  document.querySelector('[data-nav="feature"]').click(); await wait(300);
+  const pick = (names) => { const input = q('[data-action="add-design-img"]'); const dt = new DataTransfer(); names.forEach((n) => dt.items.add(new File(["x".repeat(500)], n, { type: /\.png$/.test(n) ? "image/png" : /\.jpe?g$/.test(n) ? "image/jpeg" : "text/plain" }))); input.files = dt.files; input.dispatchEvent(new Event("change", { bubbles: true })); };
+  const form = () => ({ count: q(".design-images .counter").textContent, names: qa(".design-image__name").map((x) => x.textContent), note: (q(".design-form .field__error") || {}).textContent, addOff: q('[data-action="add-design-img"]').disabled });
+  const driveFiles = () => Object.keys(window.__files).map((id) => window.__files[id].blob.name + (window.__files[id].folder === "1f2X-d1rG5I85hYI8r-YNuNzE3MNOdieq" ? "" : " (다른 폴더)"));
+  const designRow = () => rows("designs").map((r) => [r.title, r.saved, r.images ? JSON.parse(r.images).map((x) => x.name) : []]);
+  const myTok = () => JSON.parse(localStorage.getItem("spm_user")).token;
+
+  // ----- 작성하면서 첨부 -----
+  q('[data-action="new-version"]').click();
+  q('[data-action="design-menu"]').click(); q('[data-action="design-write"]').click();
+  log("empty form", form());
+  type('[data-dfield="title"]', "이미지 있는 설계");
+  pick(["a.png", "b.jpg", "memo.txt"]); await wait(300);
+  log("picked 2 images + 1 text file", form());
+  log("uploaded right away to the image folder", driveFiles());
+  log("not saved yet", designRow());
+  pick(Array.from({ length: 10 }, (_, i) => "m" + i + ".jpeg")); await wait(500);
+  log("picked 10 more (only 8 fit)", { count: form().count, note: form().note, addOff: form().addOff });
+  for (let i = 0; i < 8; i++) qa('[data-action="remove-design-img"]').pop().click();
+  log("removed 8", form());
+  q('[data-action="design-form-save"]').click(); await wait(1700);
+  log("saved", designRow());
+  log("row is otherwise as before", rows("designs").map((r) => [r.type, r.saved, r.file_name, r.file_url, r.body, r.deleted_at]));
+
+  // ----- 다시 열어 보기, 크게 보기, 빼고 임시저장 -----
+  q(".design-link").click(); await wait(300);
+  log("reopened", { ...form(), src: qa(".design-image__view img").map((img) => /^blob:/.test(img.src)) });
+  q('[data-action="view-design-img"]').click();
+  log("large view", { open: !$("#image-modal").hidden, name: $("#image-modal-name").textContent, arrowsHidden: $("#image-modal-prev").hidden && $("#image-modal-next").hidden, imgShown: !$("#image-modal-img").hidden });
+  document.querySelector("#image-modal [data-close]").click();
+  qa('[data-action="remove-design-img"]')[0].click();
+  log("unsaved change is marked", window.ImagePage.hasUnsaved());
+  q('[data-action="design-form-temp"]').click(); await wait(1700);
+  log("temp saved without the first image", designRow());
+  q('[data-action="design-form-close"]').click(); await wait(200);
+
+  // ----- 서버 -----
+  const verId = rows("versions")[0].id, desId = rows("designs")[0].id;
+  const kept = JSON.parse(rows("designs")[0].images)[0]; // 지금 붙어 있는 b.jpg (실제 Drive 주소)
+  const send = (design) => api("sync", { tab: "feature", changes: { designs: [{ versionId: verId, design: { id: desId, type: "text", saved: "saved", title: "이미지 있는 설계", purpose: "", body: "", ...design } }] } }, myTok());
+  send({});
+  log("a request without an image list keeps the images", designRow());
+  const r11 = send({ images: Array.from({ length: 11 }, (_, i) => ({ name: i + ".png", url: "drive:F" + (i + 1) })) });
+  log("11 images", [r11.rejected, designRow()[0][2].length]);
+  send({ images: [{ name: "bad.png", url: "https://example.com/x.png" }, kept] });
+  log("bad address dropped", designRow());
+  log("what a viewer receives", api("loadArea", { tab: "feature" }, VI).versions[0].designs.map((d) => [d.title, d.images.map((x) => [x.name, x.url === kept.url])]));
+  send({ images: [] });
+  log("empty list clears", designRow());
+  send({ images: [kept] });
+
+  // ----- 보기 전용 (Viewer) -----
+  window.ImagePage.poll(); await wait(200);
+  $("#logout").click(); await wait(200);
+  $("#login-id").value = "vi@webtoon.com"; $("#login-pw").value = "Passw0rd!"; $("#login-submit").click(); await wait(400);
+  document.querySelector('[data-nav="feature"]').click(); await wait(400);
+  q(".design-link").click(); await wait(300);
+  log("viewer", { images: qa(".design-image__name").map((x) => x.textContent), addButton: !!q('[data-action="add-design-img"]'), removeButtons: qa('[data-action="remove-design-img"]').length, count: q(".design-images .counter").textContent });
+
+  // ----- 휴지통 비우기: 그 설계안의 이미지 파일만 지운다 -----
+  const before = driveFiles().length;
+  api("sync", { tab: "feature", changes: { removed: { designs: [desId] } } }, AD);
+  log("in trash: files stay", [driveFiles().length === before, rows("designs")[0].deleted_at !== ""]);
+  api("emptyTrash", { tab: "feature" }, AD);
+  log("after emptying the trash", { designs: rows("designs").length, gone: !window.__files[kept.url.slice(6)], others: driveFiles().length === before - 1 });
+} catch (err) { out.push("ERR " + err.stack); }
+  const pre = document.createElement("pre"); pre.id = "RESULT"; pre.textContent = out.join("\n"); document.body.appendChild(pre);
+})();
+</script>

@@ -39,6 +39,7 @@ powershell -File tests\run.ps1 -Test server -Live   # 하나를 돌려 결과만
 | `save-comparisons` | ○ | `비교 이미지 저장` 버튼 |
 | `lock-conflicts` | ○ | 수정 중인 곳과 충돌하는 동작 막기(버전 삭제, 단계 변경, 실험안 삭제, BYK 항목) |
 | `lock-release` | ○ | 잠금이 풀리는 때(창 닫기, 저장 후 즉시, 같은 사람의 재진입) |
+| `design-images` | ○ | 직접 작성한 설계안의 이미지 첨부(최대 10장, image 폴더, 저장·보기·빼기, 예전 화면의 저장, 휴지통 비우기) |
 | `tickets` | ○ | Ticket 작성(모든 권한), Admin · Ticket 목록, 확인 / 처리 완료, 레드닷, 서버 검사 |
 | `image-viewer` | | 이미지 크게 보기의 좌우 화살표, 빈 칸 |
 | `overflow`, `overflow-narrow`, `overflow-phone`, `overflow-phone-small` | | 가로로 넘치는 요소가 없는지 (화면 폭 1366, 666, 400, 320) |

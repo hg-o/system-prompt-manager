@@ -1,0 +1,20 @@
+empty form: {"count":"0/10","names":[],"note":"","addOff":false}
+picked 2 images + 1 text file: {"count":"2/10","names":["a.png","b.jpg"],"note":"png, jpg, jpeg 파일만 첨부할 수 있습니다.","addOff":false}
+uploaded right away to the image folder: ["a.png","b.jpg"]
+not saved yet: []
+picked 10 more (only 8 fit): {"count":"10/10","note":"이미지는 10장까지 첨부할 수 있습니다.","addOff":true}
+removed 8: {"count":"2/10","names":["a.png","b.jpg"],"note":"","addOff":false}
+saved: [["이미지 있는 설계","saved",["a.png","b.jpg"]]]
+row is otherwise as before: [["text","saved","","","",""]]
+reopened: {"count":"2/10","names":["a.png","b.jpg"],"note":"","addOff":false,"src":[true,true]}
+large view: {"open":true,"name":"a.png","arrowsHidden":true,"imgShown":true}
+unsaved change is marked: true
+temp saved without the first image: [["이미지 있는 설계","temp",["b.jpg"]]]
+a request without an image list keeps the images: [["이미지 있는 설계","saved",["b.jpg"]]]
+11 images: [["설계안의 이미지는 10장까지 첨부할 수 있어 앞의 10장만 저장했습니다."],10]
+bad address dropped: [["이미지 있는 설계","saved",["b.jpg"]]]
+what a viewer receives: [["이미지 있는 설계",[["b.jpg",true]]]]
+empty list clears: [["이미지 있는 설계","saved",[]]]
+viewer: {"images":["b.jpg"],"addButton":false,"removeButtons":0,"count":"1/10"}
+in trash: files stay: [true,true]
+after emptying the trash: {"designs":0,"gone":true,"others":true}

@@ -18,6 +18,8 @@
   const styleOf = (el, pseudo) => { const cs = getComputedStyle(el, pseudo); let h = 5381; for (const name of [...cs].sort()) if (window.__layout || !LAYOUT.test(name)) h = hash(name + ":" + cs.getPropertyValue(name) + ";", h); return h; }; // 브라우저가 속성(특히 CSS 변수)을 나열하는 순서가 실행마다 달라서 정렬한다
   const pathOf = (el) => { const parts = []; for (let n = el; n && n !== document.body; n = n.parentElement) parts.unshift(n.tagName.toLowerCase() + (n.className && n.className.baseVal === undefined ? "." + String(n.className).trim().split(/\s+/).join(".") : "")); return parts.slice(-4).join(" > "); };
   const snap = (name) => {
+    // 포커스가 어디에 남아 있는지는 실행마다 달라질 수 있어(닫힌 창 안의 입력칸 등) 빼고 찍는다
+    if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
     let h = 5381, n = 0; const detail = [];
     document.body.querySelectorAll("*").forEach((el) => {
       if (el.tagName === "SCRIPT" || el.tagName === "STYLE" || el.id === "RESULT") return;

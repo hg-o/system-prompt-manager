@@ -14,6 +14,7 @@ $suites = @(
   @{ name = "save-comparisons"; live = $true },       # 비교 이미지 저장 버튼
   @{ name = "lock-conflicts"; live = $true },         # 수정 중인 곳과 충돌하는 동작 막기
   @{ name = "lock-release"; live = $true },           # 잠금이 풀리는 때
+  @{ name = "design-images"; live = $true },          # 직접 작성한 설계안의 이미지 첨부
   @{ name = "tickets"; live = $true },                # Ticket 작성, Admin 목록, 확인 / 처리 완료, 레드닷
   @{ name = "image-viewer" },                         # 이미지 크게 보기
   @{ name = "overflow" },                             # 가로로 넘치는 요소 (넓은 화면)

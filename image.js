@@ -61,6 +61,8 @@
   const OPINION_MAX = 500; // 비교 이미지별 의견
   const DELETE_PHRASE = "Delete This Version"; // 삭제 확인 창에 직접 입력해야 하는 문구
   const IMAGE_EXT_RE = /\.(png|jpe?g)$/i;
+  const DESIGN_IMAGES_MAX = 10; // 직접 작성한 설계안에 붙일 수 있는 이미지 수
+  const DESIGN_UPLOAD = "design-form:"; // uploading 에 넣는 표시의 앞부분
   const IMAGE_TYPES = ["image/png", "image/jpeg"];
   // 실험 설계안 파일: html, pptx, pdf, word 만. 용량 제한 없음
   const DESIGN_EXT_RE = /\.(html?|pptx|pdf|docx?)$/i;
@@ -816,7 +818,7 @@
         .sort(([a], [b]) => (a < b ? -1 : 1))
     );
   const packVersion = (v) => ({ id: v.id, status: v.status, mainDesign: v.mainDesign || null, finalExpId: (v.finalLetter && idByLetter(v)[v.finalLetter]) || null });
-  const packDesign = (d) => ({ id: d.id, type: d.type, saved: d.saved, file: d.file || null, title: d.title || "", purpose: d.purpose || "", body: d.body || "" });
+  const packDesign = (d) => ({ id: d.id, type: d.type, saved: d.saved, file: d.file || null, title: d.title || "", purpose: d.purpose || "", body: d.body || "", images: d.images || [] });
   const packExp = (e, ids) => ({
     id: e.id, final: e.letter === FINAL, saved: e.saved, title: e.title, purpose: e.purpose, format: e.format, example: e.example, prompt: e.prompt || "",
     sourceId: e.letter === FINAL ? ids[e.source] || "" : "",
@@ -1314,6 +1316,22 @@
     return true;
   }
 
+  // 이미지 한 장만 크게 본다 (설계안의 첨부 이미지). 좌우 화살표는 없다
+  function showPlainImage(url, name) {
+    viewing = null;
+    imageEl.hidden = false;
+    imageEmpty.hidden = true;
+    imageEl.src = imgSrc(url);
+    if (driveAttr(url)) imageEl.dataset.drive = url;
+    else imageEl.removeAttribute("data-drive");
+    resolveFiles();
+    imageEl.alt = name;
+    document.getElementById("image-modal-name").textContent = name;
+    document.getElementById("image-modal-count").textContent = "";
+    imagePrev.hidden = imageNext.hidden = true;
+    ui.openModal(imageModal);
+  }
+
   // step: -1(직전 이미지) | 1(직후 이미지)
   function stepImage(step) {
     if (!viewing || imageModal.hidden) return;
@@ -1694,6 +1712,7 @@
             <div class="rte__body" data-rte ${editable ? `contenteditable="true" role="textbox" aria-multiline="true" aria-label="본문" data-placeholder="본문을 적어 주세요. 위 버튼으로 제목, 굵게, 목록, 구분선, 표를 넣을 수 있습니다."` : ""}>${sanitizeRich(f.body)}</div>
           </div>
         </div>
+        ${designImages(f, editable)}
         <p class="field__error">${esc(f.error || "")}</p>
         ${
           editable
@@ -1705,6 +1724,78 @@
             : ""
         }
       </div>`;
+  }
+
+  // 직접 작성한 설계안의 첨부 이미지 (최대 DESIGN_IMAGES_MAX 장). 고르는 즉시 올리고, 임시저장·저장을 눌러야 설계안에 반영된다.
+  // 보기 전용일 때는 첨부가 있을 때만 보여준다. 이미지를 누르면 크게 본다
+  function designImages(f, editable) {
+    const images = f.images || [];
+    const busyCount = [...uploading].filter((key) => key.startsWith(DESIGN_UPLOAD)).length;
+    if (!editable && !images.length) return "";
+    const items = images
+      .map(
+        (img, i) => `
+          <li class="design-image">
+            <button type="button" class="design-image__view" data-action="view-design-img" data-i="${i}" aria-label="${esc(img.name)} 크게 보기">
+              <img src="${imgSrc(img.url)}"${driveAttr(img.url)} alt="${esc(img.name)}" />
+            </button>
+            <span class="design-image__name">${esc(img.name)}</span>
+            ${editable ? `<button type="button" class="cmp-slot__remove" data-action="remove-design-img" data-i="${i}" aria-label="${esc(img.name)} 빼기" title="빼기">×</button>` : ""}
+          </li>`
+      )
+      .join("");
+    const full = images.length + busyCount >= DESIGN_IMAGES_MAX;
+    return `
+      <div class="vfield design-images">
+        <span class="vfield__label">
+          <span>이미지 첨부 <span class="ticket-optional">(선택)</span></span>
+          <span class="counter">${images.length}/${DESIGN_IMAGES_MAX}</span>
+        </span>
+        ${
+          editable
+            ? `<div class="ticket-files__pick">
+                 <label class="btn btn--outline btn--sm ticket-files__add${full ? " is-disabled" : ""}">
+                   이미지 추가
+                   <input type="file" hidden multiple accept=".png,.jpg,.jpeg,image/png,image/jpeg" data-action="add-design-img" ${full ? "disabled" : ""} />
+                 </label>
+                 <span class="muted-sm">${busyCount ? `이미지 ${busyCount}장을 올리는 중입니다…` : `png, jpg, jpeg · 최대 ${DESIGN_IMAGES_MAX}장`}</span>
+               </div>`
+            : ""
+        }
+        ${items ? `<ul class="design-image-list">${items}</ul>` : ""}
+      </div>`;
+  }
+
+  // 고른 이미지를 올려 작성 중인 설계안(f)에 붙인다
+  function addDesignImages(picked) {
+    const f = ctx.designForm;
+    if (!f || !can.editDesign()) return;
+    const valid = picked.filter((file) => IMAGE_EXT_RE.test(file.name) && IMAGE_TYPES.includes(file.type));
+    const busyCount = [...uploading].filter((key) => key.startsWith(DESIGN_UPLOAD)).length;
+    const room = Math.max(0, DESIGN_IMAGES_MAX - (f.images || []).length - busyCount);
+    const notes = [];
+    if (valid.length < picked.length) notes.push("png, jpg, jpeg 파일만 첨부할 수 있습니다.");
+    if (valid.length > room) notes.push(`이미지는 ${DESIGN_IMAGES_MAX}장까지 첨부할 수 있습니다.`);
+    f.error = notes.join(" ");
+    valid.slice(0, room).forEach((file) => {
+      const key = DESIGN_UPLOAD + uid("up");
+      uploading.add(key);
+      storeFile(file, "image")
+        .then((stored) => {
+          uploading.delete(key);
+          if (ctx.designForm !== f) return; // 올리는 사이 작성 화면을 떠났다
+          f.images = (f.images || []).concat([stored]);
+          f.dirty = true;
+          render();
+        })
+        .catch((err) => {
+          uploading.delete(key);
+          if (ctx.designForm !== f) return;
+          f.error = (err && err.message) || "이미지를 올리지 못했습니다.";
+          render();
+        });
+    });
+    render();
   }
 
   function designList(v, editable) {
@@ -2596,7 +2687,7 @@
   }
 
   // 실험안별 이미지 올리기: 칸마다 1장, png · jpg · jpeg 만
-  const uploading = new Set(); // 올리는 중인 칸 "비교 이미지 id:실험안 글자"
+  const uploading = new Set(); // 올리는 중인 것: 비교 이미지 칸 "비교 이미지 id:실험안 글자", 설계안 첨부 "design-form:…"
 
   function addCmpImage(id, letter, file) {
     const c = findCmp(id);
@@ -2727,6 +2818,10 @@
         guardLeave(() => (value === NEW ? newVersion() : selectVersion(Number(value))));
       } else if (el.dataset.action === "add-cmp-img") {
         addCmpImage(el.dataset.cmp, el.dataset.exp, el.files[0]);
+      } else if (el.dataset.action === "add-design-img") {
+        const picked = [...el.files];
+        el.value = ""; // 같은 파일을 다시 고를 수 있게
+        addDesignImages(picked);
       } else if (el.dataset.action === "add-design-file") {
         const f = el.files[0];
         if (!f || !can.editDesign()) return;
@@ -2828,7 +2923,7 @@
           if (!can.editDesign()) return;
           ctx.designMenu = false;
           ctx.designError = null;
-          ctx.designForm = { id: null, saved: null, title: "", purpose: "", body: "", error: "", dirty: false };
+          ctx.designForm = { id: null, saved: null, title: "", purpose: "", body: "", images: [], error: "", dirty: false };
           render();
           ctx.container.querySelector('[data-dfield="title"]').focus();
           break;
@@ -2843,7 +2938,7 @@
             const cur = currentVersion().designs.find((x) => x.id === designId);
             if (!cur) return release(designId);
             ctx.designMenu = false;
-            ctx.designForm = { id: cur.id, saved: cur.saved, title: cur.title, purpose: cur.purpose, body: cur.body, error: "", dirty: false };
+            ctx.designForm = { id: cur.id, saved: cur.saved, title: cur.title, purpose: cur.purpose, body: cur.body, images: (cur.images || []).slice(), error: "", dirty: false };
             render();
           };
           // 고칠 수 있는 단계면 수정 잠금을 얻고 들어간다 (다른 사람이 수정 중이면 들어가지 못한다). 보기 전용이면 그냥 연다
@@ -2883,6 +2978,10 @@
           const f = ctx.designForm;
           if (!can.editDesign() || !f) return;
           const mode = el.dataset.action === "design-form-temp" ? "temp" : "saved";
+          if ([...uploading].some((key) => key.startsWith(DESIGN_UPLOAD))) {
+            f.error = "이미지를 올리는 중입니다. 다 올라간 뒤에 저장해 주세요.";
+            return render();
+          }
           const title = f.title.trim();
           if (mode === "saved" && !title) {
             f.error = "저장하려면 제목을 입력해 주세요. 아직 작성 중이면 임시저장을 눌러 주세요.";
@@ -2893,9 +2992,10 @@
           const clean = sanitizeRich(f.body);
           const body = isRichEmpty(clean) ? "" : clean;
           const existing = f.id && v.designs.find((x) => x.id === f.id);
-          if (existing) Object.assign(existing, { title, purpose: f.purpose, body, saved: mode });
+          const images = (f.images || []).slice();
+          if (existing) Object.assign(existing, { title, purpose: f.purpose, body, saved: mode, images });
           else {
-            const d = { id: newDesignId(), type: "text", createdAt: today(), saved: mode, file: null, title, purpose: f.purpose, body };
+            const d = { id: newDesignId(), type: "text", createdAt: today(), saved: mode, file: null, title, purpose: f.purpose, body, images };
             v.designs.unshift(d); // 최신순
             if (!mainDesign(v)) v.mainDesign = d.id;
             f.id = d.id;
@@ -2910,6 +3010,20 @@
           }
           render();
           if (mode === "temp") toast("임시 저장되었습니다.");
+          break;
+        }
+        case "remove-design-img": {
+          const f = ctx.designForm;
+          if (!f || !can.editDesign()) return;
+          f.images = (f.images || []).filter((_, i) => i !== Number(el.dataset.i));
+          f.dirty = true;
+          f.error = "";
+          render();
+          break;
+        }
+        case "view-design-img": {
+          const img = ctx.designForm && (ctx.designForm.images || [])[Number(el.dataset.i)];
+          if (img) showPlainImage(img.url, img.name);
           break;
         }
         case "delete-design": {

@@ -1,37 +1,37 @@
 viewport 400x1250 dpr 1
 login: 398 elements, -1279177437
-signup modal: 398 elements, 795554561
+signup modal: 398 elements, -2045333441
 home (admin): 513 elements, -1995088474
 testing (admin): 748 elements, -906499314
 picking final: 749 elements, -1553283419
 done (admin): 615 elements, -594203594
 admin: 618 elements, -2085481237
 admin tickets: 618 elements, -29363513
-ticket content: 633 elements, -372935818
-ticket author: 625 elements, 1376518307
-ticket form: 625 elements, -1128560658
-ticket form (errors): 625 elements, -1620422140
-subs modal: 673 elements, 1930303127
-home: 673 elements, 1066136942
+ticket content: 633 elements, 994888443
+ticket author: 625 elements, -1550624728
+ticket form: 625 elements, -2094163319
+ticket form (errors): 625 elements, -1364277840
+subs modal: 673 elements, 1386781370
+home: 673 elements, 1738728701
 done (editor): 673 elements, -718913780
 testing (editor): 806 elements, -347126970
 image viewer: 806 elements, 261889148
-trash modal: 807 elements, 1394981335
-delete modal: 811 elements, -265388655
-confirm modal: 811 elements, -256070285
+trash modal: 807 elements, -1362072943
+delete modal: 811 elements, 721718479
+confirm modal: 811 elements, 1462680160
 draft overview: 752 elements, -623796204
 image viewer (first of several): 753 elements, 542849023
-alert modal: 758 elements, -267417022
-draft overview (blocked): 758 elements, 430556676
-prompt modal: 758 elements, -1905665178
+alert modal: 758 elements, 4860469
+draft overview (blocked): 758 elements, 1563156023
+prompt modal: 758 elements, 1484374300
 experiment editor: 652 elements, -12305716
 experiment editor (temp saved): 654 elements, 1671109097
-experiment editor (title missing): 654 elements, 873088055
-experiment editor (unsaved changes): 654 elements, -1238062098
+experiment editor (title missing): 654 elements, -36205966
+experiment editor (unsaved changes): 654 elements, -2147356119
 draft overview (temp experiment): 761 elements, 1530641132
 design list: 667 elements, -197197330
 design menu: 675 elements, -878148014
-design form: 664 elements, 44062984
+design form: 673 elements, 1441238247
 final version: 690 elements, 1113817835
 byk: 690 elements, -1196254418
 gen prompt: 813 elements, -1539061155

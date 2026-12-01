@@ -1,37 +1,37 @@
 viewport 1366x1256 dpr 1
 login: 398 elements, -1176228508
-signup modal: 398 elements, -842418202
+signup modal: 398 elements, 2101968036
 home (admin): 513 elements, -1608962443
 testing (admin): 748 elements, 1843815642
 picking final: 749 elements, -1309398621
 done (admin): 615 elements, -598354157
 admin: 618 elements, -449972782
 admin tickets: 618 elements, -924450002
-ticket content: 633 elements, -687457913
-ticket author: 625 elements, -798964361
-ticket form: 625 elements, 1209086392
-ticket form (errors): 625 elements, 1464228690
-subs modal: 673 elements, 1654861969
+ticket content: 633 elements, 1297607628
+ticket author: 625 elements, 1186101180
+ticket form: 625 elements, 1481347251
+ticket form (errors): 625 elements, -113118210
+subs modal: 673 elements, 36641940
 home: 673 elements, -839031655
 done (editor): 673 elements, -950461705
 testing (editor): 806 elements, 831609344
 image viewer: 806 elements, 777072618
-trash modal: 807 elements, 931280294
-delete modal: 811 elements, -1212781409
-confirm modal: 811 elements, -440000924
+trash modal: 807 elements, 681311456
+delete modal: 811 elements, -225674275
+confirm modal: 811 elements, 1997437777
 draft overview: 752 elements, 493707227
 image viewer (first of several): 753 elements, -250679356
-alert modal: 758 elements, 406240360
-draft overview (blocked): 758 elements, -141911861
-prompt modal: 758 elements, 1090248106
+alert modal: 758 elements, 535426107
+draft overview (blocked): 758 elements, -373728002
+prompt modal: 758 elements, -2025102745
 experiment editor: 652 elements, -1070999214
 experiment editor (temp saved): 654 elements, -35201457
-experiment editor (title missing): 654 elements, 1146220157
-experiment editor (unsaved changes): 654 elements, -88793100
+experiment editor (title missing): 654 elements, -2062298728
+experiment editor (unsaved changes): 654 elements, 997655311
 draft overview (temp experiment): 761 elements, -1477217925
 design list: 667 elements, -786297110
 design menu: 675 elements, 1964708974
-design form: 664 elements, -520285352
+design form: 673 elements, -1110019113
 final version: 690 elements, -1991858106
 byk: 690 elements, -91726050
 gen prompt: 813 elements, 599688855
