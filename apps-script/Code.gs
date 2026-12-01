@@ -22,7 +22,7 @@ const APP_NAME = 'Image Prompt Manager';
 const APP_URL = 'https://script.google.com/a/macros/webtoon.com/s/AKfycbyJc5ZgXd7Jk5FWyN-SM906j4S5nTmPe5Ev6bbNwc78QeNRk8Cf06eXIZKpbLXGiy8F/exec';
 // 배포 버전. 코드를 고칠 때마다 올린다. build_gas.py 가 이 값을 html 파일 네 개에도 찍어 넣고,
 // 화면(로그인 화면 아래, 사이드바 아래)은 다섯 파일의 버전이 모두 같은지 보여준다 (붙여 넣지 않은 파일을 찾는 용도).
-const SERVER_VERSION = '2026-12-01.3';
+const SERVER_VERSION = '2026-12-01.4';
 
 const ROLES = ['Editor', 'Viewer']; // 권한 신청에서 고를 수 있는 권한
 const EDIT_ROLES = ['Editor', 'Admin']; // 내용을 고칠 수 있는 권한. Admin 은 여기에 더해 최종 선택·최종 확정, 계정 권한 지정, BYK 항목 관리, 휴지통 비우기를 한다
@@ -45,7 +45,7 @@ const DESIGN_EXT_RE = /\.(html?|pptx|pdf|docx?)$/i;
 // 테이블(시트)과 열. 시트가 없거나 머리글이 없으면 자동으로 만든다.
 const TABLES = {
   // deleted_at / deleted_by / deleted_label: 휴지통. deleted_at 이 채워져 있으면 휴지통에 있는 것이다 (label = 삭제 당시 이름)
-  versions: ['id', 'tab', 'sub', 'no', 'status', 'created_at', 'updated_at', 'confirmed_at', 'main_design_id', 'final_experiment_id', 'deleted_at', 'deleted_by', 'deleted_label'],
+  versions: ['id', 'tab', 'sub', 'no', 'status', 'created_at', 'updated_at', 'confirmed_at', 'main_design_id', 'final_experiment_id', 'deleted_at', 'deleted_by', 'deleted_label', 'vote_criteria'],
   // images: 직접 작성한 설계안에 붙인 이미지 목록(JSON) [{ name, url: "drive:<파일 ID>" }]. 최대 DESIGN_IMAGES_MAX 장, 파일은 Drive 의 image 폴더
   designs: ['id', 'version_id', 'sort_order', 'type', 'saved', 'created_at', 'file_name', 'file_url', 'title', 'purpose', 'body', 'deleted_at', 'deleted_by', 'deleted_label', 'images'],
   experiments: ['id', 'version_id', 'letter', 'saved', 'source_experiment_id', 'title', 'purpose', 'format', 'example', 'prompt', 'deleted_at', 'deleted_by', 'deleted_label'],
@@ -61,6 +61,7 @@ const TABLES = {
 const TICKET_COLUMNS = ['id', 'user_id', 'name', 'title', 'priority', 'content', 'created_at', 'checked_at', 'checked_by', 'done_at', 'done_by', 'images'];
 const TICKET_IMAGES_MAX = 10;
 const DESIGN_IMAGES_MAX = 10;
+const VOTE_CRITERIA_MAX = 100; // 의견수렴중의 '투표 기준' (한 줄)
 const TICKET_PRIORITIES = ['매우 높음', '높음', '중간', '낮음', '매우 낮음'];
 const TICKET_TITLE_MAX = 100;
 const TICKET_CONTENT_MAX = 1000;
@@ -523,6 +524,7 @@ function buildVersions_(db, area) {
         updatedAt: v.updated_at,
         confirmedAt: v.confirmed_at || null,
         mainDesign: v.main_design_id || null,
+        voteCriteria: str_(v.vote_criteria),
         finalLetter: (v.final_experiment_id && letterOf[v.final_experiment_id]) || null,
         designs: (designs[v.id] || []).sort(function (a, b) { return num_(a, b, 'sort_order'); }).map(function (d) {
           return d.type === 'file'
@@ -733,7 +735,7 @@ const FORWARD = { design: 'draft', draft: 'testing', testing: 'done', done: 'fin
  * 번호(V1.., A.., 비교 이미지 1..)는 서버가 받은 순서대로 다시 매긴다. 삭제한 것은 휴지통으로 간다(deleted_at).
  *
  * payload: { tab, changes: {
- *   versions:    [{ id, isNew, status, mainDesign, finalExpId }],
+ *   versions:    [{ id, isNew, status, mainDesign, finalExpId, voteCriteria(투표 기준을 고쳤을 때만 보낸다) }],
  *   designs:     [{ versionId, isNew, design: { id, type, saved, file, title, purpose, body } }],
  *   experiments: [{ versionId, isNew, exp: { id, final, saved, title, purpose, format, example, prompt, sourceId } }],
  *   comparisons: [{ versionId, isNew, id, character, prompt, images: { 실험안 id: { name, url } }, prompts: { 실험안 id: 글 } }],
@@ -771,7 +773,7 @@ function sync_(p, user) {
     };
     // 그 버전 안(실험 설계안, 실험안, Vn-Final, 비교 이미지)에서 남이 고치고 있는 것이 있으면 그 사람의 이름
     const busyIn = function (versionId, tables) {
-      let name = '';
+      let name = !tables && others[versionId] ? others[versionId].n : ''; // 버전 id 의 잠금 = 그 버전의 '투표 기준'을 고치는 중
       (tables || ['designs', 'experiments', 'comparisons']).forEach(function (t) {
         db[t].rows.forEach(function (r) { if (!name && r.version_id === versionId && alive_(r) && others[r.id]) name = others[r.id].n; });
       });
@@ -788,7 +790,7 @@ function sync_(p, user) {
       if (verById[v.id] || !v.isNew || !validId_(v.id) || used[v.id]) return;
       const row = {
         id: v.id, tab: area.tab, sub: area.sub, no: String(100000 + i), status: v.status === 'draft' ? 'draft' : 'design',
-        created_at: today, updated_at: today, confirmed_at: '', main_design_id: '', final_experiment_id: '', deleted_at: '', deleted_by: '', deleted_label: '',
+        created_at: today, updated_at: today, confirmed_at: '', main_design_id: '', final_experiment_id: '', deleted_at: '', deleted_by: '', deleted_label: '', vote_criteria: '',
       };
       db.versions.rows.push(row);
       verById[v.id] = row;
@@ -989,6 +991,18 @@ function sync_(p, user) {
         row.main_design_id = v.mainDesign;
         touched[id] = true;
       }
+      // 투표 기준 (의견수렴중 단계에서만 바꾼다). 요청에 글이 들어 있을 때만 본다: 예전 화면의 저장이 지우지 않게
+      if (typeof v.voteCriteria === 'string') {
+        const criteria = v.voteCriteria.replace(/\s+/g, ' ').trim().slice(0, VOTE_CRITERIA_MAX);
+        if (criteria !== str_(row.vote_criteria)) {
+          if (!stageOk(id, ['testing'])) reject(STAGE_MSG);
+          else if (others[id]) reject(lockedMsg(id));
+          else {
+            row.vote_criteria = criteria;
+            touched[id] = true;
+          }
+        }
+      }
       const from = oldStatus[id];
       let to = newStatus[id] || from;
       if (to === from) return;
@@ -1023,6 +1037,7 @@ function sync_(p, user) {
       touched[id] = true;
       // 단계가 바뀌면 그 버전에 남아 있던 잠금(단계를 바꾼 사람이 방금까지 고치던 칸)을 푼다. 남겨 두면 다음 사람이 5분 동안 막힌다
       const props = PropertiesService.getScriptProperties();
+      if (lockOf_(id)) props.deleteProperty(LOCK_PREFIX + id);
       ['designs', 'experiments', 'comparisons'].forEach(function (t) {
         db[t].rows.forEach(function (r) { if (r.version_id === id && lockOf_(r.id)) props.deleteProperty(LOCK_PREFIX + r.id); });
       });

@@ -2,8 +2,8 @@ viewport 666x1256 dpr 1
 login: 398 elements, 687471245
 signup modal: 398 elements, 151468045
 home (admin): 513 elements, -545192033
-testing (admin): 748 elements, 1692324023
-picking final: 749 elements, 845312238
+testing (admin): 751 elements, 169748746
+picking final: 752 elements, 355851713
 done (admin): 615 elements, -626287086
 admin: 618 elements, 1037968868
 admin tickets: 618 elements, 1486073120
@@ -14,11 +14,11 @@ ticket form (errors): 625 elements, -663003279
 subs modal: 673 elements, -2140076473
 home: 673 elements, 1286643606
 done (editor): 673 elements, 1131605736
-testing (editor): 806 elements, 729795567
-image viewer: 806 elements, 1875223425
-trash modal: 807 elements, -338003332
-delete modal: 811 elements, -2079620615
-confirm modal: 811 elements, 143491437
+testing (editor): 809 elements, -234746494
+image viewer: 809 elements, 910681364
+trash modal: 810 elements, 1828116655
+delete modal: 814 elements, 2055083212
+confirm modal: 814 elements, -16772032
 draft overview: 752 elements, -1199001540
 image viewer (first of several): 753 elements, 1629189773
 alert modal: 758 elements, 1001659278
@@ -34,5 +34,5 @@ design menu: 675 elements, 415241291
 design form: 673 elements, 548472761
 final version: 690 elements, 1955178887
 byk: 690 elements, -1767083833
-gen prompt: 813 elements, -788432634
+gen prompt: 816 elements, -431198311
 viewer: 680 elements, 1471841253

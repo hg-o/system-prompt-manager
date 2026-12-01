@@ -62,6 +62,7 @@
   const DELETE_PHRASE = "Delete This Version"; // 삭제 확인 창에 직접 입력해야 하는 문구
   const IMAGE_EXT_RE = /\.(png|jpe?g)$/i;
   const DESIGN_IMAGES_MAX = 10; // 직접 작성한 설계안에 붙일 수 있는 이미지 수
+  const VOTE_CRITERIA_MAX = 100; // 의견수렴중의 '투표 기준' (한 줄)
   const DESIGN_UPLOAD = "design-form:"; // uploading 에 넣는 표시의 앞부분
   const IMAGE_TYPES = ["image/png", "image/jpeg"];
   // 실험 설계안 파일: html, pptx, pdf, word 만. 용량 제한 없음
@@ -651,6 +652,7 @@
     editDraft: () => ctx.canEdit && at("draft", "draft"),
     vote: () => !!ctx.user && at("testing", "testing"),
     pickFinal: () => ctx.isAdmin && at("testing", "testing"),
+    editCriteria: () => ctx.canEdit && at("testing", "testing"), // 투표 기준
     editFinal: () => ctx.canEdit && at("done", "done"),
     confirmFinal: () => ctx.isAdmin && at("done", "done"),
     // 전단계로 돌아가기: 진행 중인 단계(의견수렴중·실험완료·최종) 화면에서만
@@ -818,6 +820,8 @@
         .sort(([a], [b]) => (a < b ? -1 : 1))
     );
   const packVersion = (v) => ({ id: v.id, status: v.status, mainDesign: v.mainDesign || null, finalExpId: (v.finalLetter && idByLetter(v)[v.finalLetter]) || null });
+  // 투표 기준은 고쳤을 때만 보낸다 (다른 사람이 방금 적은 것을 단계 변경 같은 다른 저장이 덮어쓰지 않게)
+  const criteriaOf = (v) => v.voteCriteria || "";
   const packDesign = (d) => ({ id: d.id, type: d.type, saved: d.saved, file: d.file || null, title: d.title || "", purpose: d.purpose || "", body: d.body || "", images: d.images || [] });
   const packExp = (e, ids) => ({
     id: e.id, final: e.letter === FINAL, saved: e.saved, title: e.title, purpose: e.purpose, format: e.format, example: e.example, prompt: e.prompt || "",
@@ -836,6 +840,7 @@
       const oIds = o ? idByLetter(o) : {};
       const keep = Object.fromEntries(v.experiments.map((e) => [e.id, true]));
       if (!o) ch.versions.push({ ...packVersion(v), isNew: true });
+      else if (criteriaOf(v) !== criteriaOf(o)) ch.versions.push({ ...packVersion(v), voteCriteria: criteriaOf(v) });
       else if (!same(packVersion(v), packVersion(o))) ch.versions.push(packVersion(v));
       const oDesigns = index(o && o.designs);
       v.designs.forEach((d) => {
@@ -1026,6 +1031,7 @@
   // 이럴 때는 버전 삭제, 단계 변경처럼 버전 전체에 영향을 주는 일을 막는다. only: "cmp" 면 비교 이미지만 본다
   const busyIn = (v, only) => {
     if (!v) return "";
+    if (only !== "cmp" && lockedBy(v.id, true)) return lockedBy(v.id, true); // 버전 id 의 잠금 = 투표 기준을 고치는 중
     const items = only === "cmp" ? v.comparisons : [...v.designs, ...v.experiments, ...(v.final ? [v.final] : []), ...v.comparisons];
     for (const item of items) {
       const name = lockedBy(item.id, true);
@@ -1123,7 +1129,7 @@
     const h = held[id];
     if (!h || h.page) return;
     const a = document.activeElement;
-    const inside = a && a !== document.body && ((a.dataset.cmp === id && a.dataset.cfield) || (a.dataset.exp === FINAL && a.dataset.field && (findExp(FINAL) || {}).id === id));
+    const inside = a && a !== document.body && ((a.dataset.cmp === id && a.dataset.cfield) || (a.dataset.exp === FINAL && a.dataset.field && (findExp(FINAL) || {}).id === id) || a.dataset.vcriteria === id);
     const busyUpload = [...uploading].some((key) => key.startsWith(id + ":"));
     const modal = !!document.querySelector(".modal:not([hidden])");
     if (!inside && !busyUpload && !modal) release(id);
@@ -2279,6 +2285,18 @@
         ? `<div class="main-design"><span class="main-design__label">대표 설계안</span><span class="main-design__title" title="${esc(mainTitle(v))}">${esc(mainTitle(v))}</span></div>`
         : "";
 
+    // 투표 기준: 의견수렴중 화면에서 대표 설계안 바로 아래. Editor · Admin 이 한 줄로 적는다 (다른 사람이 고치는 중이면 보기 전용).
+    // 보기 전용일 때는 적힌 것이 있을 때만 보여준다
+    let criteria = "";
+    if (view === "testing" && !editing && !filter) {
+      const text = criteriaOf(v);
+      const editable = can.editCriteria() && !lockedBy(v.id);
+      if (editable)
+        criteria = `<label class="vote-criteria"><span class="vote-criteria__label">투표 기준</span><input class="input vote-criteria__input" type="text" data-vcriteria="${v.id}" maxlength="${VOTE_CRITERIA_MAX}" value="${esc(text)}" placeholder="투표할 때 볼 기준을 한 줄로 적어 주세요" aria-label="투표 기준" /></label>`;
+      else if (text || lockedBy(v.id))
+        criteria = `<div class="vote-criteria"><span class="vote-criteria__label">투표 기준</span><span class="vote-criteria__text">${esc(text)}</span>${can.editCriteria() ? lockBadge(v.id) : ""}</div>`;
+    }
+
     const emptyText = can.editDraft() ? "아직 실험안이 없습니다. '+ 실험안 추가'로 실험안을 만들어 주세요." : "실험안이 없습니다.";
 
     ctx.container.innerHTML = `
@@ -2304,6 +2322,7 @@
         ${inDesign ? designBlock(v) : ""}
       </section>
       ${pinned}
+      ${criteria}
 
       <section class="exp-section" ${inDesign ? "hidden" : ""}>
         <div class="exp-section__head">
@@ -2745,6 +2764,14 @@
         if (el.tagName === "TEXTAREA") autoGrow(el);
         return;
       }
+      // 의견수렴중의 투표 기준: 입력 즉시 반영한다
+      if (el.dataset.vcriteria) {
+        const cv = currentVersion();
+        if (!can.editCriteria() || cv.id !== el.dataset.vcriteria) return;
+        cv.voteCriteria = el.value;
+        holdInline(cv.id);
+        return touch();
+      }
       // 실험 설계안 본문(서식 편집기)
       if (el.hasAttribute("data-rte")) {
         if (ctx.designForm) Object.assign(ctx.designForm, { body: el.innerHTML, dirty: true });
@@ -2799,6 +2826,7 @@
       const el = e.target;
       if (el.readOnly || el.disabled) return;
       if (el.dataset.cfield && can.editDraft() && findCmp(el.dataset.cmp)) holdInline(el.dataset.cmp);
+      else if (el.dataset.vcriteria && can.editCriteria() && currentVersion().id === el.dataset.vcriteria) holdInline(el.dataset.vcriteria);
       else if (el.dataset.field && el.dataset.exp === FINAL && can.editFinal()) {
         const f = findExp(FINAL);
         if (f) holdInline(f.id);
@@ -2807,7 +2835,7 @@
 
     // 바로 고치는 칸에서 나오면: 저장을 보내고, 아무도 쓰고 있지 않으니 바로 잠금을 푼다
     container.addEventListener("focusout", (e) => {
-      if (e.target.dataset && (e.target.dataset.cfield || e.target.dataset.exp === FINAL)) setTimeout(settleAll, 0);
+      if (e.target.dataset && (e.target.dataset.cfield || e.target.dataset.exp === FINAL || e.target.dataset.vcriteria)) setTimeout(settleAll, 0);
     });
 
     container.addEventListener("change", (e) => {

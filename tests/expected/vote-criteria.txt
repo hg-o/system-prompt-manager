@@ -1,0 +1,29 @@
+draft stage: no criteria box: false
+testing stage (Editor): ["testing",{"label":"투표 기준","input":"","underMain":true},100,"투표할 때 볼 기준을 한 줄로 적어 주세요"]
+focus takes the lock: true
+saved while typing (one line, trimmed): "캐릭터 일관성 위주로 봐 주세요"
+still typing: lock held, input untouched: [true,"  캐릭터  일관성 위주로 봐 주세요 "]
+left the field: lock released: false
+after refresh: {"label":"투표 기준","input":"캐릭터 일관성 위주로 봐 주세요","underMain":true}
+other columns of the version row: ["testing",true,"",""]
+a request without the field keeps it: "캐릭터 일관성 위주로 봐 주세요"
+cut to 100: 100
+line breaks become spaces: "줄 바꿈 없음"
+viewer cannot save: [false,"줄 바꿈 없음"]
+what a viewer receives: "줄 바꿈 없음"
+someone else is editing: read-only with a badge: {"label":"투표 기준","input":null,"text":"줄 바꿈 없음","badge":"관리자 님이 수정 중","underMain":true}
+server refuses my change: [["관리자 님이 수정 중이어서 반영하지 못했습니다."],"줄 바꿈 없음"]
+delete version blocked: "관리자 님이 V1 안에서 수정 중입니다. 수정이 끝난 뒤에 버전을 삭제할 수 있습니다. 확인"
+go back blocked: "관리자 님이 V1 안에서 수정 중입니다. 수정이 끝난 뒤에 전단계로 돌아갈 수 있습니다. 확인"
+server refuses the stage change: [["관리자 님이 V1 안에서 수정 중이어서 단계를 바꾸지 못했습니다."],"testing"]
+their change arrives: {"label":"투표 기준","input":"관리자가 고친 기준","underMain":true}
+back to draft keeps it: ["draft","관리자가 고친 기준"]
+not editable in draft: [["지금 단계에서는 고칠 수 없는 내용이어서 반영하지 못했습니다."],"관리자가 고친 기준"]
+draft screen: no box: false
+stage change clears the lock: [[],"done",false]
+not editable after testing: [["지금 단계에서는 고칠 수 없는 내용이어서 반영하지 못했습니다."],"관리자가 고친 기준"]
+past stage: read-only: {"label":"투표 기준","input":null,"text":"관리자가 고친 기준","underMain":true}
+viewer: {"label":"투표 기준","input":null,"text":"관리자가 고친 기준","underMain":true}
+old sheet has no column: -1
+old sheet loads: ""
+after a save: header added at the end, old values as they were: [true,true]

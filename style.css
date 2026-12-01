@@ -1581,3 +1581,13 @@ body.is-app .bg-blob { display: none; }
 .design-image__view img { display: block; width: 100%; height: 100%; object-fit: contain; }
 .design-image__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; color: var(--muted); }
 .design-image .cmp-slot__remove { top: 12px; right: 12px; }
+
+/* 의견수렴중: 투표 기준 (대표 설계안 바로 아래, 한 줄) */
+.vote-criteria { display: flex; align-items: center; gap: 10px; margin: 10px 0 0; padding: 8px 16px; border: 1px solid var(--border); border-radius: 12px; background: #fff; font-size: 14px; }
+.vote-criteria__label { flex: 0 0 auto; padding: 2px 8px; border-radius: 999px; background: var(--ink); color: #fff; font-size: 11.5px; font-weight: 700; white-space: nowrap; }
+.vote-criteria__input { flex: 1; min-width: 0; height: 36px; font-size: 14px; }
+.vote-criteria__text { flex: 1; min-width: 0; font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
+.vote-criteria + .exp-section { margin-top: 20px; }
+@media (max-width: 760px) {
+  .vote-criteria { padding: 8px 12px; }
+}
