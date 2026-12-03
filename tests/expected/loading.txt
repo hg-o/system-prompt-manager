@@ -1,0 +1,12 @@
+after login (home): areas loaded ahead: 2
+entering feature: no second load, one check: [2,1,true]
+coming back picks up the other person's new version at once: 2
+loads in total: 2
+first view: from the server: [true,1]
+kept in the browser: [[true,"image/png","PNGDATA"]]
+same window: not asked twice: [true,0]
+kept file: shown without asking the server: [true,0]
+missing file: not shown, nothing broken: [false,1]
+logout empties the store: 0
+sheet reads for one load (login check + 8 tables): 9
+sheet reads for the periodic check when nothing changed: 1

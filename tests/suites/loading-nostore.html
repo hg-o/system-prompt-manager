@@ -1,0 +1,26 @@
+<script>
+// 서버 흉내: 브라우저의 보관소(IndexedDB)를 쓸 수 없을 때에도 이미지는 서버에서 받아 보여준다
+(async () => { const out = []; try {
+  const log = (k, v) => out.push(k + ": " + JSON.stringify(v));
+  const wait = (ms) => new Promise(r => setTimeout(r, ms));
+  window.addEventListener("error", (e) => out.push("JS ERROR " + e.message + " @" + e.lineno));
+  localStorage.clear();
+  const $ = (s) => document.querySelector(s);
+  const count = (name) => window.__calls.filter((c) => c === name).length;
+  Object.defineProperty(window, "indexedDB", { configurable: true, value: { open: () => { throw new Error("blocked"); } } });
+  api("signup", { name: "에디터", id: "ed@webtoon.com", password: "Passw0rd!", role: "Editor" }); window.__sheets.users.data[1][4] = true;
+  $("#login-id").value = "ed@webtoon.com"; $("#login-pw").value = "Passw0rd!"; $("#login-submit").click(); await wait(400);
+  const tok = JSON.parse(localStorage.getItem("spm_user")).token;
+  const up = api("upload", { kind: "image", name: "a.png", mime: "image/png", data: btoa("PNGDATA") }, tok);
+  const show = async (url) => { const d = document.createElement("div"); d.innerHTML = window.ImagePage.files.img(url, "x"); document.body.appendChild(d); window.ImagePage.files.resolve(); await wait(400); const src = d.querySelector("img").src; d.remove(); return /^blob:/.test(src); };
+  window.__calls = [];
+  log("store throws: image still comes from the server", [await show(up.url), count("fileData")]);
+  const up2 = api("upload", { kind: "image", name: "b.png", mime: "image/png", data: btoa("PNGDATA2") }, tok);
+  window.__calls = [];
+  log("next image", [await show(up2.url), count("fileData")]);
+  $("#logout").click(); await wait(300);
+  log("logout works without a store", !$("#login-view").hidden);
+} catch (err) { out.push("ERR " + err.stack); }
+  const pre = document.createElement("pre"); pre.id = "RESULT"; pre.textContent = out.join("\n"); document.body.appendChild(pre);
+})();
+</script>

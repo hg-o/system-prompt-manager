@@ -5,7 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Image Prompt Manager</title>
   <link rel="preconnect" href="https://cdn.jsdelivr.net" />
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
+  <!-- 글꼴은 화면을 그린 뒤에 받는다 (글꼴 서버가 느려도 첫 화면이 늦어지지 않게). 받기 전에는 기기의 기본 글꼴로 보인다 -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" media="print" onload="this.media='all'" />
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
@@ -69,6 +70,11 @@
         <a class="nav-item" data-nav="gen-prompt" href="#/gen-prompt">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 21h8" /><path d="M21.17 6.81a2.83 2.83 0 0 0-4-4L3.84 16.15a2 2 0 0 0-.5.83l-1.32 4.35a.5.5 0 0 0 .62.62l4.35-1.32a2 2 0 0 0 .83-.5z" /></svg>
           Gen Prompt
+        </a>
+        <!-- Image QA: 누구나 볼 수 있다. 아직 내용이 없는 빈 화면이다 -->
+        <a class="nav-item" data-nav="image-qa" href="#/image-qa">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="m8 12 3 3 5-6" /></svg>
+          Image QA
         </a>
         <!-- Ticket: 누구나(Viewer 포함) 작성한다. 누르면 작성 창이 열린다 (화면을 옮기지 않는다) -->
         <button type="button" class="nav-item nav-item--button" id="open-ticket">
@@ -165,6 +171,14 @@
           </div>
         </div>
         <div id="image-page"></div>
+      </main>
+
+      <!-- Image QA: 메뉴만 먼저 만들었다. 내용은 아직 없다 -->
+      <main class="page" data-page="image-qa" hidden>
+        <h1 class="page__title">Image QA</h1>
+        <section class="panel">
+          <div class="empty-state"><p>준비 중입니다.</p></div>
+        </section>
       </main>
 
       <!-- Admin 화면 (Admin 만): 계정 목록. app.js 가 그린다 -->

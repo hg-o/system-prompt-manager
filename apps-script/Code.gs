@@ -22,7 +22,7 @@ const APP_NAME = 'Image Prompt Manager';
 const APP_URL = 'https://script.google.com/a/macros/webtoon.com/s/AKfycbyJc5ZgXd7Jk5FWyN-SM906j4S5nTmPe5Ev6bbNwc78QeNRk8Cf06eXIZKpbLXGiy8F/exec';
 // 배포 버전. 코드를 고칠 때마다 올린다. build_gas.py 가 이 값을 html 파일 네 개에도 찍어 넣고,
 // 화면(로그인 화면 아래, 사이드바 아래)은 다섯 파일의 버전이 모두 같은지 보여준다 (붙여 넣지 않은 파일을 찾는 용도).
-const SERVER_VERSION = '2026-12-01.4';
+const SERVER_VERSION = '2026-12-03.1';
 
 const ROLES = ['Editor', 'Viewer']; // 권한 신청에서 고를 수 있는 권한
 const EDIT_ROLES = ['Editor', 'Admin']; // 내용을 고칠 수 있는 권한. Admin 은 여기에 더해 최종 선택·최종 확정, 계정 권한 지정, BYK 항목 관리, 휴지통 비우기를 한다
@@ -224,9 +224,25 @@ function roleOf_(value) {
 
 /** 토큰의 사용자가 지금도 승인 상태이고 권한이 그대로인지 시트에서 확인한다. 아니면 null (화면은 로그아웃된다). */
 function currentUser_(tokenUser) {
-  const sheet = usersSheet_();
-  const col = userColumns_(sheet);
-  const found = findUser_(sheet, col, tokenUser.id);
+  // 요청마다 부르므로 시트를 한 번만 읽는다. 머리글이 다 갖춰지지 않은 시트(처음)면 예전 방식대로 머리글을 채우며 읽는다
+  let col = null;
+  let found = null;
+  const all = sheet_('users').getDataRange().getValues();
+  const header = all[0].map(function (h) {
+    const key = String(h).trim().toLowerCase();
+    return USER_ALIASES[key] || key;
+  });
+  if (USER_COLUMNS.every(function (h) { return header.indexOf(h) !== -1; })) {
+    col = {};
+    USER_COLUMNS.forEach(function (h) { col[h] = header.indexOf(h); });
+    for (let i = 1; i < all.length && !found; i++) {
+      if (String(all[i][col.id]).trim().toLowerCase() === tokenUser.id) found = { values: all[i], rowIndex: i + 1 };
+    }
+  } else {
+    const sheet = usersSheet_();
+    col = userColumns_(sheet);
+    found = findUser_(sheet, col, tokenUser.id);
+  }
   if (!found) return null;
   if (String(found.values[col.activate]).trim().toUpperCase() !== 'TRUE') return null;
   if (roleOf_(found.values[col.role]) !== tokenUser.role) return null;
@@ -283,8 +299,7 @@ function changePassword_(p, user) {
 }
 
 function usersSheet_() {
-  const ss = book_();
-  const sheet = ss.getSheetByName('users') || ss.insertSheet('users');
+  const sheet = sheet_('users');
   if (sheet.getLastRow() === 0) {
     sheet.getRange(1, 1, 1, USER_COLUMNS.length).setValues([USER_COLUMNS]).setFontWeight('bold');
     sheet.setFrozenRows(1);
@@ -371,6 +386,17 @@ function book_() {
   return book;
 }
 
+// 이름으로 시트를 찾는다 (없으면 만든다). 시트 목록은 요청 하나에서 한 번만 받아 온다
+let sheetByName = null;
+function sheet_(name) {
+  if (!sheetByName) {
+    sheetByName = {};
+    book_().getSheets().forEach(function (s) { sheetByName[s.getName()] = s; });
+  }
+  if (!sheetByName[name]) sheetByName[name] = book_().insertSheet(name);
+  return sheetByName[name];
+}
+
 /** =, +, -, @ 로 시작하는 글이 수식으로 실행되지 않게 앞에 ' 를 붙인다. 읽을 때는 뗀다. */
 function safe_(v) {
   const s = v === null || v === undefined ? '' : String(v);
@@ -388,12 +414,11 @@ function cell_(v) {
 
 /** 테이블을 읽는다 → { sheet, header, rows: [{열 이름: 글}] }. 모든 값은 글(문자열)로 다룬다. */
 function readTable_(name) {
-  const ss = book_();
-  const sheet = ss.getSheetByName(name) || ss.insertSheet(name);
+  const sheet = sheet_(name);
   const want = name === 'tickets' ? TICKET_COLUMNS : TABLES[name];
-  const lastRow = sheet.getLastRow();
-  const lastCol = sheet.getLastColumn();
-  let header = lastRow ? sheet.getRange(1, 1, 1, lastCol).getValues()[0].map(function (h) { return String(h).trim(); }) : [];
+  // 머리글과 내용을 한 번에 읽는다 (시트마다 서버 호출 한 번). 빈 시트는 빈 칸 하나로 온다
+  const all = sheet.getDataRange().getValues();
+  let header = all[0].map(function (h) { return String(h).trim(); });
   if (!header.some(function (h) { return want.indexOf(h) !== -1; })) header = []; // 우리 머리글이 아니면 새로 쓴다
   const missing = want.filter(function (h) { return header.indexOf(h) === -1; });
   if (missing.length) {
@@ -403,13 +428,11 @@ function readTable_(name) {
     sheet.setFrozenRows(1);
   }
   const rows = [];
-  if (lastRow > 1) {
-    sheet.getRange(2, 1, lastRow - 1, header.length).getValues().forEach(function (values) {
-      const row = {};
-      header.forEach(function (h, i) { if (h) row[h] = cell_(values[i]); });
-      if (row.id) rows.push(row);
-    });
-  }
+  all.slice(1).forEach(function (values) {
+    const row = {};
+    header.forEach(function (h, i) { if (h) row[h] = cell_(values[i]); });
+    if (row.id) rows.push(row);
+  });
   return { sheet: sheet, header: header, rows: rows };
 }
 

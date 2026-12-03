@@ -45,7 +45,7 @@ done: {"list":[[true,false],[true,false],[true,true],[true,false]],"sheet":[[fal
 unchecked again: {"list":[[true,false],[true,false],[false,false],[true,false]],"sheet":[[false,"관리자",true],[true,"",true],[false,"관리자",true],[false,"관리자",true]],"dots":{"tickets":true,"admin":true}}
 author without permission: [["에디터","Editor",true],["에디터","Editor",true],["에디터","Editor",true],["뷰어","",true]]
 admin submitted: {"first":["관리자","관리자 티켓","중간"],"count":5,"dot":true}
-sheets: "byk_subs,experiment_images,tickets,users,versions,votes"
-other sheets empty: [0,"none","none","none"]
+sheets: "byk_subs,comparison_images,comparisons,designs,experiment_images,experiments,opinions,tickets,users,versions,votes"
+other sheets empty: [0,0,0,0]
 tickets header: ["id","user_id","name","title","priority","content","created_at","checked_at","checked_by","done_at","done_by","images"]
 after logout: {"form":"","loginShown":true}

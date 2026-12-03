@@ -1,0 +1,66 @@
+<script>
+// 서버 흉내: 로딩 속도 (미리 불러오기, 들어갈 때 바로 확인, 받은 이미지 보관, 시트를 읽는 횟수)
+(async () => { const out = []; try {
+  const log = (k, v) => out.push(k + ": " + JSON.stringify(v));
+  const wait = (ms) => new Promise(r => setTimeout(r, ms));
+  window.addEventListener("error", (e) => out.push("JS ERROR " + e.message + " @" + e.lineno));
+  localStorage.clear();
+  // 이 테스트 환경(file://)에서는 브라우저의 IndexedDB 가 응답하지 않으므로, 같은 방식으로 동작하는 흉내를 쓴다 (보관소가 없을 때는 loading-nostore 가 본다)
+  const kept = new Map();
+  const req = (work) => { const r = {}; setTimeout(() => { r.result = work(); if (r.onsuccess) r.onsuccess(); }, 0); return r; };
+  const fakeStore = { get: (k) => req(() => kept.get(k)), put: (v, k) => req(() => { kept.set(k, v); }), clear: () => req(() => kept.clear()), count: () => req(() => kept.size) };
+  Object.defineProperty(window, "indexedDB", { configurable: true, value: { open: () => req(() => ({ transaction: () => ({ objectStore: () => fakeStore }) })) } });
+  const $ = (s) => document.querySelector(s);
+  const P = document.getElementById("image-page");
+  const q = (s) => P.querySelector(s);
+  const count = (name) => window.__calls.filter((c) => c === name).length;
+  const mk = (name, id, role) => { api("signup", { name, id, password: "Passw0rd!", role: role === "Admin" ? "Editor" : role }); const u = window.__sheets.users.data; const r = u.findIndex(x => x[1] === id); u[r][4] = true; u[r][3] = role; };
+  mk("관리자", "ad@webtoon.com", "Admin"); mk("에디터", "ed@webtoon.com", "Editor");
+  const AD = api("login", { id: "ad@webtoon.com", password: "Passw0rd!" }).token;
+  const sync = (changes) => api("sync", { tab: "feature", changes }, AD);
+  sync({ versions: [{ id: "ver_0001", isNew: true, status: "design" }] });
+  const login = async () => { $("#login-id").value = "ed@webtoon.com"; $("#login-pw").value = "Passw0rd!"; $("#login-submit").click(); await wait(400); };
+
+  // ----- 미리 불러오기 -----
+  window.__calls = [];
+  await login();
+  log("after login (home): areas loaded ahead", count("loadArea"));
+  document.querySelector('[data-nav="feature"]').click(); await wait(200);
+  log("entering feature: no second load, one check", [count("loadArea"), count("poll"), !!q('[data-action="select-version"]')]);
+  // 미리 받아 둔 뒤에 다른 사람이 바꾼 내용: 들어가는 순간 확인해서 반영한다
+  sync({ versions: [{ id: "ver_0002", isNew: true, status: "design" }] });
+  document.querySelector('[data-nav="gen-prompt"]').click(); await wait(200);
+  document.querySelector('[data-nav="feature"]').click(); await wait(300);
+  log("coming back picks up the other person's new version at once", [...q('[data-action="select-version"]').options].filter(o => /^V/.test(o.textContent)).length);
+  log("loads in total", count("loadArea"));
+
+  // ----- 받은 이미지 보관 (IndexedDB) -----
+  const up = api("upload", { kind: "image", name: "a.png", mime: "image/png", data: btoa("PNGDATA") }, AD);
+  const show = async (url) => { const d = document.createElement("div"); d.innerHTML = window.ImagePage.files.img(url, "x"); document.body.appendChild(d); window.ImagePage.files.resolve(); await wait(400); const src = d.querySelector("img").src; d.remove(); return /^blob:/.test(src); };
+  window.__calls = [];
+  log("first view: from the server", [await show(up.url), count("fileData")]);
+  log("kept in the browser", [...kept].map(([k, v]) => [k === up.url, v.type, new TextDecoder().decode(v.bytes)]));
+  window.__calls = [];
+  log("same window: not asked twice", [await show(up.url), count("fileData")]);
+  // 보관된 것은 서버에 묻지 않는다 (서버에는 없는 주소를 보관소에만 넣어 본다)
+  kept.set("drive:ONLY_IN_STORE", { type: "image/png", bytes: new TextEncoder().encode("KEPT").buffer });
+  window.__calls = [];
+  log("kept file: shown without asking the server", [await show("drive:ONLY_IN_STORE"), count("fileData")]);
+  window.__calls = [];
+  log("missing file: not shown, nothing broken", [await show("drive:NOWHERE"), count("fileData")]);
+  $("#logout").click(); await wait(300);
+  log("logout empties the store", kept.size);
+
+  // ----- 시트를 읽는 횟수 -----
+  const sheets = window.__sheets;
+  let reads = 0;
+  Object.values(sheets).forEach((sh) => { const gr = sh.getRange; sh.getRange = (...a) => { const range = gr(...a); const gv = range.getValues; range.getValues = () => { reads++; return gv(); }; return range; }; });
+  reads = 0; api("loadArea", { tab: "feature" }, AD);
+  log("sheet reads for one load (login check + 8 tables)", reads);
+  const rev = api("loadArea", { tab: "feature" }, AD).rev;
+  reads = 0; api("poll", { tab: "feature", rev }, AD);
+  log("sheet reads for the periodic check when nothing changed", reads);
+} catch (err) { out.push("ERR " + err.stack); }
+  const pre = document.createElement("pre"); pre.id = "RESULT"; pre.textContent = out.join("\n"); document.body.appendChild(pre);
+})();
+</script>

@@ -6,6 +6,8 @@
     const data = []; // rows of arrays
     const sh = {
       name, data, formats: 0,
+      getName: () => name,
+      getDataRange: () => sh.getRange(1, 1, Math.max(sh.getLastRow(), 1), Math.max(sh.getLastColumn(), 1)),
       getLastRow: () => { for (let i = data.length - 1; i >= 0; i--) if (data[i].some((v) => v !== "")) return i + 1; return 0; },
       getLastColumn: () => data.reduce((m, r) => { for (let i = r.length - 1; i >= 0; i--) if (r[i] !== "") return Math.max(m, i + 1); return m; }, 0),
       getMaxRows: () => 1000, getMaxColumns: () => 26,

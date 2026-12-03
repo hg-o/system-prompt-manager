@@ -1591,3 +1591,8 @@ body.is-app .bg-blob { display: none; }
 @media (max-width: 760px) {
   .vote-criteria { padding: 8px 12px; }
 }
+
+/* 휴지통 버튼: 아이콘 크기를 정하고 글자가 세로로 꺾이지 않게 한다 (버전이 없을 때의 빈 화면에서 깨져 보였다) */
+[data-action="open-trash"] { gap: 6px; white-space: nowrap; }
+[data-action="open-trash"] svg { width: 15px; height: 15px; flex: 0 0 auto; }
+.empty-state .btn + .btn { margin-left: 6px; }

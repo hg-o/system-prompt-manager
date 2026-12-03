@@ -4,7 +4,7 @@ sheet designs: ["설계 1/<p>본문 <b>굵게</b></p>"]
 sheet exps: ["A:A안","B:B안"]
 sheet cmps: ["1:캐릭터 1"]
 sheet images: 2
-calls so far: "version,login,listSubs,loadArea,lock,sync,upload,unlock"
+calls so far: "version,login,loadArea,listSubs,poll,lock,sync,upload,unlock"
 server cleans body: "<h3>제목</h3><p>글 <b>굵게</b></p>링크"
 other add: [true,[]]
 both kept (sheet): ["1:캐릭터 1","2:다른 사람의 비교 이미지","3:내 두 번째"]

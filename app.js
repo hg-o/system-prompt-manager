@@ -234,6 +234,7 @@
     homeView.hidden = false;
     document.body.classList.add("is-app");
     route();
+    window.ImagePage.preload(); // Feature · Gen Prompt 의 내용을 미리 받아 둔다
     loadSubs();
     if (isAdmin()) {
       loadUsers();
@@ -358,9 +359,10 @@
     areaBase = area && (!area.subs || sub) ? `#/${area.key}${sub ? `/${encodeURIComponent(sub)}` : ""}` : "";
     const admin = key === "admin" && isAdmin(); // Admin 화면 (Admin 이 아니면 Home)
     const adminTickets = admin && parts[1] === "tickets"; // 하위 메뉴: Users(기본) | Ticket
-    const navKey = area ? area.key : admin ? "admin" : "home";
+    const imageQa = key === "image-qa"; // Image QA 화면 (모든 권한)
+    const navKey = area ? area.key : admin ? "admin" : imageQa ? "image-qa" : "home";
     const subNav = admin ? (adminTickets ? "admin-tickets" : "admin-users") : "";
-    const page = area ? "prompt" : adminTickets ? "admin-tickets" : admin ? "admin" : "home";
+    const page = area ? "prompt" : adminTickets ? "admin-tickets" : admin ? "admin" : imageQa ? "image-qa" : "home";
     document.body.classList.remove("nav-open"); // 좁은 화면: 메뉴를 고르면 서랍을 닫는다
 
     document.querySelectorAll("[data-page]").forEach((p) => (p.hidden = p.dataset.page !== page));
@@ -376,7 +378,7 @@
     });
     document.querySelectorAll("[data-subnav]").forEach((el) => mark(el, el.dataset.subnav === subNav));
 
-    const crumbs = [APP_NAME, area ? area.label : admin ? "Admin" : "Home"];
+    const crumbs = [APP_NAME, area ? area.label : admin ? "Admin" : imageQa ? "Image QA" : "Home"];
     if (sub) crumbs.push(sub);
     if (admin) crumbs.push(adminTickets ? "Ticket" : "Users");
     $("#breadcrumb").innerHTML = crumbs

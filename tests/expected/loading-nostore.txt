@@ -1,0 +1,3 @@
+store throws: image still comes from the server: [true,1]
+next image: [true,1]
+logout works without a store: true

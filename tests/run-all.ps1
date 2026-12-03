@@ -16,6 +16,8 @@ $suites = @(
   @{ name = "lock-release"; live = $true },           # 잠금이 풀리는 때
   @{ name = "design-images"; live = $true },          # 직접 작성한 설계안의 이미지 첨부
   @{ name = "vote-criteria"; live = $true },          # 의견수렴중의 투표 기준
+  @{ name = "loading"; live = $true },                # 로딩 속도: 미리 불러오기, 받은 이미지 보관, 시트 읽는 횟수
+  @{ name = "loading-nostore"; live = $true },        # 브라우저 보관소를 쓸 수 없을 때
   @{ name = "tickets"; live = $true },                # Ticket 작성, Admin 목록, 확인 / 처리 완료, 레드닷
   @{ name = "image-viewer" },                         # 이미지 크게 보기
   @{ name = "overflow" },                             # 가로로 넘치는 요소 (넓은 화면)

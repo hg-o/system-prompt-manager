@@ -41,6 +41,8 @@ powershell -File tests\run.ps1 -Test server -Live   # 하나를 돌려 결과만
 | `lock-release` | ○ | 잠금이 풀리는 때(창 닫기, 저장 후 즉시, 같은 사람의 재진입) |
 | `design-images` | ○ | 직접 작성한 설계안의 이미지 첨부(최대 10장, image 폴더, 저장·보기·빼기, 예전 화면의 저장, 휴지통 비우기) |
 | `vote-criteria` | ○ | 의견수렴중의 투표 기준(작성·저장, 권한, 단계, 잠금, 예전 화면의 저장, 기존 시트) |
+| `loading` | ○ | 로딩 속도: 로그인 때 미리 불러오기, 들어갈 때 바로 확인, 받은 이미지 보관(IndexedDB 흉내), 시트를 읽는 횟수 |
+| `loading-nostore` | ○ | 브라우저 보관소를 쓸 수 없을 때에도 이미지가 나오는지 |
 | `tickets` | ○ | Ticket 작성(모든 권한), Admin · Ticket 목록, 확인 / 처리 완료, 레드닷, 서버 검사 |
 | `image-viewer` | | 이미지 크게 보기의 좌우 화살표, 빈 칸 |
 | `overflow`, `overflow-narrow`, `overflow-phone`, `overflow-phone-small` | | 가로로 넘치는 요소가 없는지 (화면 폭 1366, 666, 400, 320) |
